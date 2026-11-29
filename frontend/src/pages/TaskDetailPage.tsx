@@ -5,6 +5,13 @@ import type { Job, Task } from '../types'
 import { formatDate } from '../format'
 import { PriorityBadge, StatusBadge } from '../components/Badges'
 import { RunTimeline } from '../components/RunTimeline'
+import {
+  ChevronRightIcon,
+  PauseIcon,
+  PencilIcon,
+  PlayIcon,
+  TrashIcon,
+} from '../components/Icons'
 
 export function TaskDetailPage() {
   const { id } = useParams()
@@ -90,59 +97,92 @@ export function TaskDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <Link to="/tasks" className="text-sm font-medium text-indigo-600 hover:text-indigo-800">← Tasks</Link>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{task?.name ?? 'Task'}</h1>
-          <p className="text-sm text-slate-500">{id}</p>
-        </div>
-        <div className="flex gap-2">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400">
+            <Link to="/tasks" className="hover:text-slate-600">Tasks</Link>
+            <ChevronRightIcon className="h-3 w-3" />
+            <span className="truncate">Detail</span>
+          </div>
+          <h2 className="mt-2 truncate text-2xl font-semibold tracking-tight text-slate-900">
+            {task?.name ?? 'Task detail'}
+          </h2>
+          <p className="mt-1 font-mono text-xs text-slate-400">{id}</p>
           {task && (
-            <Link className="btn-secondary" to={`/tasks/${task.id}/edit`}>Edit</Link>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <StatusBadge status={task.status} />
+              <PriorityBadge priority={task.priority} />
+            </div>
+          )}
+        </div>
+        <div className="flex shrink-0 gap-2">
+          {task && (
+            <Link to={`/tasks/${task.id}/edit`} className="btn-secondary">
+              <PencilIcon className="h-4 w-4" />
+              Edit
+            </Link>
           )}
           <button className="btn-secondary" disabled={busy || !task} onClick={() => void toggle()}>
-            {task?.status === 'active' ? 'Pause' : 'Resume'}
+            {task?.status === 'active'
+              ? <><PauseIcon className="h-4 w-4" /> Pause</>
+              : <><PlayIcon className="h-4 w-4" /> Resume</>}
           </button>
           <button className="btn-danger" disabled={busy || !task} onClick={() => void remove()}>
+            <TrashIcon className="h-4 w-4" />
             Delete
           </button>
         </div>
       </div>
 
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>
       )}
 
       {loading ? (
-        <p className="text-sm text-slate-500">Loading…</p>
+        <div className="space-y-4">
+          <div className="card h-48 animate-pulse bg-white" />
+          <div className="card h-64 animate-pulse bg-white" />
+        </div>
       ) : task ? (
         <>
-          <section className="card grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
-            <Info label="Status"><StatusBadge status={task.status} /></Info>
-            <Info label="Priority"><PriorityBadge priority={task.priority} /></Info>
-            <Info label="Next run">{formatDate(task.next_run_at)}</Info>
-            <Info label="Version">{task.version}</Info>
-            <Info label="Method"><code className="text-sm">{task.request.method}</code></Info>
-            <Info label="URL" wide><code className="break-all text-sm">{task.request.url}</code></Info>
-            <Info label="Schedule" wide>
-              {task.cron ? `cron ${task.cron} · ${task.timezone}` : task.at ? `once · ${formatDate(task.at)}` : 'now'}
-            </Info>
-            <Info label="Timeout">{task.timeout_ms} ms</Info>
-            <Info label="Retry">
-              {task.retry.max_attempts} attempts · {task.retry.backoff_ms} ms backoff
-            </Info>
-            <Info label="Created">{formatDate(task.created_at)}</Info>
-            <Info label="Updated">{formatDate(task.updated_at)}</Info>
+          <section className="card overflow-hidden">
+            <div className="border-b border-slate-200/80 px-5 py-4">
+              <h3 className="section-title">Configuration</h3>
+              <p className="section-copy">The request copied into each new job.</p>
+            </div>
+            <div className="grid gap-x-6 gap-y-5 p-5 sm:grid-cols-2 lg:grid-cols-4">
+              <Info label="Method"><code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700">{task.request.method}</code></Info>
+              <Info label="Timeout">{task.timeout_ms} ms</Info>
+              <Info label="Retry">{task.retry.max_attempts} attempts</Info>
+              <Info label="Backoff">{task.retry.backoff_ms} ms</Info>
+              <Info label="Next run">{formatDate(task.next_run_at)}</Info>
+              <Info label="Schedule" wide>
+                {task.cron
+                  ? <span className="font-mono text-xs">{task.cron} <span className="font-sans text-slate-400">({task.timezone})</span></span>
+                  : task.at
+                    ? `once · ${formatDate(task.at)}`
+                    : 'now'}
+              </Info>
+              <Info label="URL" wide>
+                <code className="break-all text-xs text-slate-600">{task.request.url}</code>
+              </Info>
+              <Info label="Created">{formatDate(task.created_at)}</Info>
+              <Info label="Updated">{formatDate(task.updated_at)}</Info>
+              <Info label="Version">v{task.version}</Info>
+            </div>
           </section>
 
           <section className="card">
-            <div className="border-b border-slate-200 px-4 py-3">
-              <h2 className="font-semibold">Run timeline</h2>
-              <p className="text-sm text-slate-500">
-                Each execution, its latest attempt, output, and error. Newest first.
-              </p>
+            <div className="flex items-center justify-between border-b border-slate-200/80 px-5 py-4">
+              <div>
+                <h3 className="section-title">Run timeline</h3>
+                <p className="section-copy">Each execution with its latest attempt, output, and error.</p>
+              </div>
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-500">
+                {jobs.length} {jobs.length === 1 ? 'run' : 'runs'}
+              </span>
             </div>
-            <div className="p-4">
+            <div className="p-4 sm:p-5">
               <RunTimeline jobs={jobs} onRetry={retry} busy={busy} />
             </div>
           </section>
@@ -157,8 +197,8 @@ export function TaskDetailPage() {
 function Info({ label, children, wide = false }: { label: string; children: ReactNode; wide?: boolean }) {
   return (
     <div className={wide ? 'sm:col-span-2' : ''}>
-      <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</p>
-      <div className="mt-1 text-sm text-slate-800">{children}</div>
+      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">{label}</p>
+      <div className="mt-1.5 text-sm text-slate-800">{children}</div>
     </div>
   )
 }
