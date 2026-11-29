@@ -15,7 +15,7 @@ import java.util.List;
  * addresses (including cloud metadata), and non-80/443 ports.
  *
  * Java's built-in HttpClient has no connect-time hook, so this check runs
- * immediately before the request. See impl.doc for the residual DNS-rebinding
+ * immediately before the request. See impl.md for the residual DNS-rebinding
  * limitation.
  */
 public class SsrfGuard {
