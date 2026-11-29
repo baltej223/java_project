@@ -5,7 +5,7 @@ This file tells any coding agent (or teammate) how to work in this repository.
 ## What this repository is
 
 - A Java implementation of **Chroner**, a multi-tenant cron/HTTP job scheduler.
-- `impl.doc` is the design document. `README.md` is the quick start.
+- `impl.md` is the design document. `README.md` is the quick start.
 - The original Go implementation is reference only and ignored by git.
   Do not edit it and do not import it.
 - The Java project is a single Maven module in this directory.
@@ -189,4 +189,4 @@ A change is done only when:
 - `cd frontend && npm run build` passes when the console changed;
 - login works with the seeded user, and a wrong password returns 401;
 - editing a task keeps its encrypted headers/body by default;
-- `impl.doc` is updated if behavior or structure changed.
+- `impl.md` is updated if behavior or structure changed.

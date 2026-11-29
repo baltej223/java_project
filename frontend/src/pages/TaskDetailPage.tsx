@@ -2,8 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import type { Job, Task } from '../types'
-import { formatDate, shortId } from '../format'
+import { formatDate } from '../format'
 import { PriorityBadge, StatusBadge } from '../components/Badges'
+import { RunTimeline } from '../components/RunTimeline'
 
 export function TaskDetailPage() {
   const { id } = useParams()
@@ -134,51 +135,16 @@ export function TaskDetailPage() {
             <Info label="Updated">{formatDate(task.updated_at)}</Info>
           </section>
 
-          <section className="card overflow-hidden">
+          <section className="card">
             <div className="border-b border-slate-200 px-4 py-3">
-              <h2 className="font-semibold">Executions</h2>
-              <p className="text-sm text-slate-500">Hot jobs and archived history, newest first.</p>
+              <h2 className="font-semibold">Run timeline</h2>
+              <p className="text-sm text-slate-500">
+                Each execution, its latest attempt, output, and error. Newest first.
+              </p>
             </div>
-            {jobs.length === 0 ? (
-              <p className="px-4 py-6 text-sm text-slate-500">No executions yet.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr>
-                      <th className="table-head">Job</th>
-                      <th className="table-head">Status</th>
-                      <th className="table-head">Attempt</th>
-                      <th className="table-head">HTTP</th>
-                      <th className="table-head">Scheduled</th>
-                      <th className="table-head">Finished</th>
-                      <th className="table-head">Error</th>
-                      <th className="table-head">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {jobs.map((job) => (
-                      <tr key={job.id} className="hover:bg-slate-50">
-                        <td className="table-cell font-mono text-xs" title={job.id}>{shortId(job.id)}</td>
-                        <td className="table-cell"><StatusBadge status={job.status} /></td>
-                        <td className="table-cell">{job.attempt}</td>
-                        <td className="table-cell">{job.http_status ?? '—'}</td>
-                        <td className="table-cell text-slate-500">{formatDate(job.scheduled_at)}</td>
-                        <td className="table-cell text-slate-500">{formatDate(job.finished_at)}</td>
-                        <td className="table-cell max-w-xs truncate text-red-700" title={job.error}>{job.error || '—'}</td>
-                        <td className="table-cell">
-                          {job.status === 'dead' && (
-                            <button className="btn-secondary" disabled={busy} onClick={() => void retry(job)}>
-                              Retry
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+            <div className="p-4">
+              <RunTimeline jobs={jobs} onRetry={retry} busy={busy} />
+            </div>
           </section>
         </>
       ) : (

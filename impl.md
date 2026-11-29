@@ -1,8 +1,6 @@
 # Java Chroner — Implementation Document
 
-> Plain-Markdown implementation plan. The file is named `impl.doc` because that is
-> what the project brief asks for; it is not a Word binary. Read it with any text
-> editor, or rename it to `impl.md` if your tooling prefers that.
+> Plain-Markdown implementation document. Read it with any text editor.
 
 **Status:** v1 implemented and verified. See §21 for the decisions made while coding.
 
@@ -1739,8 +1737,8 @@ If asked "what did you simplify?":
 - Full stack: now, one-shot, flaky retry, DLQ, manual retry, archive/history,
   idempotent create, tenant isolation, secret non-exposure, SSRF block.
 - Browser: login with `acme`/`admin`/`admin123`, protected redirect, overview,
-  task list, create form, edit form, task detail with execution history, DLQ,
-  logout, and refresh on a React Router path.
+  task list, create form, edit form, task detail with a run timeline
+  (attempt, output, error), DLQ, logout, and refresh on a React Router path.
 
 
 ---
@@ -1760,7 +1758,7 @@ origin on port 8080.
 | `/tasks` | task list, edit, pause/resume/delete |
 | `/tasks/new` | create now / at / cron, priority, timeout, retry, headers, body |
 | `/tasks/:id/edit` | edit configuration, preserve or replace secrets |
-| `/tasks/:id` | task configuration, execution history, dead-job retry |
+| `/tasks/:id` | task configuration and a run timeline: attempt, output, error, retry |
 | `/dlq` | dead jobs, manual retry |
 
 The login page calls `POST /auth/login`. The returned JWT goes into

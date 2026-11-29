@@ -52,7 +52,8 @@ write**. If one side fails, they disagree forever. Chroner has one write.
 - **SSRF guard:** only public addresses, only ports 80/443, no proxy, no
   redirects.
 - **Web console:** React + TypeScript + Tailwind + React Router, served by the
-  Java process.
+  Java process, with a run timeline showing each execution, attempt, output,
+  and error.
 
 ## Architecture
 
@@ -141,7 +142,7 @@ Useful demo endpoints:
 | `/tasks` | list, edit, pause, resume, delete |
 | `/tasks/new` | create now / at / cron, priority, timeout, retry, headers, body |
 | `/tasks/:id/edit` | edit configuration; preserve or replace encrypted secrets |
-| `/tasks/:id` | configuration and execution history, retry dead jobs |
+| `/tasks/:id` | run timeline with attempt, output, error, and retry for dead jobs |
 | `/dlq` | dead jobs and manual retry |
 
 The browser stores the JWT in `localStorage`. Protected pages redirect to
@@ -434,7 +435,7 @@ frontend/
   database; `HistoryStore` is the seam if that changes.
 - SSRF is checked immediately before the request. Java's built-in
   `HttpClient` has no dialer hook, so a DNS-rebinding gap remains and is
-  documented in `impl.doc`.
+  documented in `impl.md`.
 - The executor opens one JDBC connection per operation. Add HikariCP if a
   deployment needs a pool.
 - One MySQL primary is a course-scale limit; the queue can be sharded later.
@@ -450,5 +451,5 @@ docker compose down -v    # stop and wipe local data
 
 ## Documentation
 
-- `impl.doc` — detailed design, data model, API, security, and test plan
+- `impl.md` — detailed design, data model, API, security, and test plan
 - `AGENTS.md` — repository rules and conventions
