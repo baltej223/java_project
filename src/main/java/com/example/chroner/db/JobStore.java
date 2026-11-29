@@ -20,10 +20,10 @@ import java.util.List;
 /** The jobs table: the hot table and the queue. */
 public class JobStore {
     private static final String COLUMNS =
-            "id, tenant_id, task_id, scheduled_at, priority, method, url, secret, "
-                    + "timeout_ms, max_attempts, backoff_ms, status, attempt, next_attempt_at, "
-                    + "worker_id, lease_expires_at, http_status, error, response_body, "
-                    + "created_at, started_at, finished_at";
+            "id, tenant_id, task_id, parent_job_id, scheduled_at, priority, method, url, secret, "
+                    + "timeout_ms, max_attempts, backoff_ms, status, successors_enqueued, attempt, "
+                    + "next_attempt_at, worker_id, lease_expires_at, http_status, error, "
+                    + "response_body, created_at, started_at, finished_at";
 
     private final Database database;
     private final SecretsCipher cipher;
@@ -309,6 +309,7 @@ public class JobStore {
         job.setId(rs.getString("id"));
         job.setTenantId(rs.getString("tenant_id"));
         job.setTaskId(rs.getString("task_id"));
+        job.setParentJobId(rs.getString("parent_job_id"));
         job.setScheduledAt(Sql.instant(rs, "scheduled_at"));
         job.setPriority(Priority.fromValue(rs.getInt("priority")));
         RequestSpec request = new RequestSpec();
@@ -352,4 +353,28 @@ public class JobStore {
             Thread.currentThread().interrupt();
         }
     }
+    public List<Job> listSucceededUnprocessed(int limit) {
+        String sql = "SELECT " + COLUMNS + " FROM jobs "
+                + "WHERE status = 'succeeded' AND successors_enqueued = 0 "
+                + "ORDER BY finished_at LIMIT ?";
+        try (Connection connection = database.getConnection();
+             PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setInt(1, limit);
+            return readJobs(ps);
+        } catch (SQLException ex) {
+            throw new DatabaseException("list succeeded jobs for after-task", ex);
+        }
+    }
+
+    public void markSuccessorsEnqueued(Job job) {
+        String sql = "UPDATE jobs SET successors_enqueued = 1 WHERE id = ?";
+        try (Connection connection = database.getConnection();
+             PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, job.getId());
+            ps.executeUpdate();
+        } catch (SQLException ex) {
+            throw new DatabaseException("mark successors enqueued", ex);
+        }
+    }
+
 }

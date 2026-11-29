@@ -15,13 +15,17 @@ import com.example.chroner.http.JobApi;
 import com.example.chroner.http.Router;
 import com.example.chroner.http.TaskApi;
 import com.example.chroner.http.WebUi;
+import com.example.chroner.http.WebhookApi;
+import com.example.chroner.security.WebhookSigner;
 import com.example.chroner.services.ArchiverLoop;
+import com.example.chroner.services.AfterTaskLoop;
 import com.example.chroner.services.AuthService;
 import com.example.chroner.services.ExecutorLoop;
 import com.example.chroner.services.JobService;
 import com.example.chroner.services.ReconcilerLoop;
 import com.example.chroner.services.SchedulerLoop;
 import com.example.chroner.services.TaskService;
+import com.example.chroner.services.WebhookService;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 
@@ -90,6 +94,10 @@ public final class Main {
             runReconciler(config);
             return;
         }
+        if ("after-task".equals(mode)) {
+            runAfterTask(config);
+            return;
+        }
         if ("archiver".equals(mode)) {
             runArchiver(config);
             return;
@@ -118,10 +126,14 @@ public final class Main {
 
     private static void runTaskApi(Config config) throws Exception {
         String jwt = config.requireJwtSecret();
+        byte[] secretsKey = config.requireSecretsKey();
         Database database = database(config);
-        TaskStore store = new TaskStore(database, cipher(config));
-        HttpServer server = startServer(config.getTaskApiPort(),
-                TaskApi.router(new TaskService(store), jwt), 16);
+        TaskStore store = new TaskStore(database, new SecretsCipher(secretsKey));
+        WebhookSigner signer = new WebhookSigner(secretsKey);
+        TaskService taskService = new TaskService(store);
+        Router router = TaskApi.router(taskService, jwt, signer);
+        WebhookApi.register(router, new WebhookService(store, signer));
+        HttpServer server = startServer(config.getTaskApiPort(), router, 16);
         awaitShutdown(server, null, new ArrayList<>());
     }
 
@@ -166,6 +178,16 @@ public final class Main {
         awaitShutdown(null, null, threads);
     }
 
+    private static void runAfterTask(Config config) throws Exception {
+        Database database = database(config);
+        SecretsCipher cipher = cipher(config);
+        JobStore jobs = new JobStore(database, cipher);
+        TaskStore tasks = new TaskStore(database, cipher);
+        List<Thread> threads = new ArrayList<>();
+        startLoop(threads, "chroner-after-task", new AfterTaskLoop(jobs, tasks, 1_000, 100));
+        awaitShutdown(null, null, threads);
+    }
+
     private static void runArchiver(Config config) throws Exception {
         Database database = database(config);
         SecretsCipher cipher = cipher(config);
@@ -182,7 +204,9 @@ public final class Main {
     private static void runAll(Config config) throws Exception {
         String jwt = config.requireJwtSecret();
         Database database = database(config);
-        SecretsCipher cipher = cipher(config);
+        byte[] secretsKey = config.requireSecretsKey();
+        SecretsCipher cipher = new SecretsCipher(secretsKey);
+        WebhookSigner signer = new WebhookSigner(secretsKey);
         TaskStore tasks = new TaskStore(database, cipher);
         JobStore jobs = new JobStore(database, cipher);
         HistoryStore history = new HistoryStore(database);
@@ -196,9 +220,10 @@ public final class Main {
         ExecutorService taskPool = Executors.newFixedThreadPool(16, daemonFactory("task-api"));
         ExecutorService jobPool = Executors.newFixedThreadPool(16, daemonFactory("job-api"));
         // The dashboard and its API share one origin on the task-api port.
-        Router combined = TaskApi.router(taskService, jwt);
+        Router combined = TaskApi.router(taskService, jwt, signer);
         JobApi.register(combined, jobService);
         AuthApi.register(combined, authService);
+        WebhookApi.register(combined, new WebhookService(tasks, signer));
         HttpServer taskServer = startServer(config.getTaskApiPort(),
                 new WebUi(combined, Path.of(config.getWebRoot())), taskPool);
         HttpServer jobServer = startServer(config.getJobApiPort(),
@@ -214,6 +239,7 @@ public final class Main {
         startLoop(threads, "chroner-executor", executor);
         startLoop(threads, "chroner-reconciler", new ReconcilerLoop(
                 jobs, config.getReconcilerIntervalMs(), config.getReconcilerBatch()));
+        startLoop(threads, "chroner-after-task", new AfterTaskLoop(jobs, tasks, 1_000, 100));
         startLoop(threads, "chroner-archiver", new ArchiverLoop(
                 jobs, history, config.getArchiverIntervalMs(), config.getArchiverBatch(),
                 config.getArchiveSucceededAfterMs(), config.getArchiveDeadAfterMs(),

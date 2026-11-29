@@ -8,6 +8,7 @@ import com.example.chroner.domain.RequestSpec;
 import com.example.chroner.domain.RetryPolicy;
 import com.example.chroner.domain.Task;
 import com.example.chroner.domain.TaskStatus;
+import com.example.chroner.domain.TriggerType;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -22,8 +23,8 @@ import java.util.List;
 public class TaskStore {
     private static final String COLUMNS =
             "id, tenant_id, name, cron_expr, timezone, run_at, priority, method, url, secret, "
-                    + "timeout_ms, max_attempts, backoff_ms, status, next_run_at, idempotency_key, "
-                    + "version, created_at, updated_at";
+                    + "timeout_ms, max_attempts, backoff_ms, status, trigger_type, after_task_id, "
+                    + "next_run_at, idempotency_key, version, created_at, updated_at";
 
     public interface JobPlanner {
         List<Job> plan(Task task);
@@ -70,7 +71,7 @@ public class TaskStore {
 
     private void insertTask(Connection connection, Task task) throws SQLException {
         String sql = "INSERT INTO tasks (" + COLUMNS + ") VALUES ("
-                + Sql.placeholders(19) + ")";
+                + Sql.placeholders(21) + ")";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setString(1, task.getId());
             ps.setString(2, task.getTenantId());
@@ -91,11 +92,13 @@ public class TaskStore {
             ps.setInt(12, task.getRetry().getMaxAttempts());
             ps.setInt(13, task.getRetry().getBackoffMs());
             ps.setString(14, task.getStatus().getJsonName());
-            Sql.setInstant(ps, 15, task.getNextRunAt());
-            Sql.setString(ps, 16, Sql.emptyToNull(task.getIdempotencyKey()));
-            ps.setInt(17, task.getVersion());
-            Sql.setInstant(ps, 18, task.getCreatedAt());
-            Sql.setInstant(ps, 19, task.getUpdatedAt());
+            ps.setString(15, task.getTriggerType().getJsonName());
+            Sql.setString(ps, 16, Sql.emptyToNull(task.getAfterTaskId()));
+            Sql.setInstant(ps, 17, task.getNextRunAt());
+            Sql.setString(ps, 18, Sql.emptyToNull(task.getIdempotencyKey()));
+            ps.setInt(19, task.getVersion());
+            Sql.setInstant(ps, 20, task.getCreatedAt());
+            Sql.setInstant(ps, 21, task.getUpdatedAt());
             ps.executeUpdate();
         }
     }
@@ -155,7 +158,8 @@ public class TaskStore {
     public void update(Task task) {
         String sql = "UPDATE tasks SET name = ?, cron_expr = ?, timezone = ?, run_at = ?, "
                 + "priority = ?, method = ?, url = ?, secret = ?, timeout_ms = ?, "
-                + "max_attempts = ?, backoff_ms = ?, status = ?, next_run_at = ?, "
+                + "max_attempts = ?, backoff_ms = ?, status = ?, trigger_type = ?, "
+                + "after_task_id = ?, next_run_at = ?, "
                 + "version = version + 1, updated_at = ? "
                 + "WHERE id = ? AND tenant_id = ? AND version = ?";
         try (Connection connection = database.getConnection();
@@ -177,11 +181,13 @@ public class TaskStore {
             ps.setInt(10, task.getRetry().getMaxAttempts());
             ps.setInt(11, task.getRetry().getBackoffMs());
             ps.setString(12, task.getStatus().getJsonName());
-            Sql.setInstant(ps, 13, task.getNextRunAt());
-            Sql.setInstant(ps, 14, task.getUpdatedAt());
-            ps.setString(15, task.getId());
-            ps.setString(16, task.getTenantId());
-            ps.setInt(17, task.getVersion());
+            ps.setString(13, task.getTriggerType().getJsonName());
+            Sql.setString(ps, 14, Sql.emptyToNull(task.getAfterTaskId()));
+            Sql.setInstant(ps, 15, task.getNextRunAt());
+            Sql.setInstant(ps, 16, task.getUpdatedAt());
+            ps.setString(17, task.getId());
+            ps.setString(18, task.getTenantId());
+            ps.setInt(19, task.getVersion());
             int rows = ps.executeUpdate();
             if (rows == 0) {
                 throw new DomainException("task changed concurrently, retry");
@@ -250,11 +256,11 @@ public class TaskStore {
         while (offset < jobs.size()) {
             int end = Math.min(offset + chunkSize, jobs.size());
             List<Job> chunk = jobs.subList(offset, end);
-            String values = Sql.placeholders(14);
+            String values = Sql.placeholders(15);
             StringBuilder sql = new StringBuilder(
-                    "INSERT INTO jobs (id, tenant_id, task_id, scheduled_at, priority, method, "
-                            + "url, secret, timeout_ms, max_attempts, backoff_ms, status, "
-                            + "next_attempt_at, created_at) VALUES ");
+                    "INSERT INTO jobs (id, tenant_id, task_id, parent_job_id, scheduled_at, "
+                            + "priority, method, url, secret, timeout_ms, max_attempts, "
+                            + "backoff_ms, status, next_attempt_at, created_at) VALUES ");
             for (int i = 0; i < chunk.size(); i++) {
                 if (i > 0) {
                     sql.append(',');
@@ -269,6 +275,7 @@ public class TaskStore {
                     ps.setString(index++, job.getId());
                     ps.setString(index++, job.getTenantId());
                     ps.setString(index++, job.getTaskId());
+                    Sql.setString(ps, index++, job.getParentJobId());
                     Sql.setInstant(ps, index++, job.getScheduledAt());
                     ps.setInt(index++, job.getPriority().getValue());
                     ps.setString(index++, job.getRequest().getMethod());
@@ -310,12 +317,90 @@ public class TaskStore {
         task.setTimeoutMs(rs.getInt("timeout_ms"));
         task.setRetry(new RetryPolicy(rs.getInt("max_attempts"), rs.getInt("backoff_ms")));
         task.setStatus(TaskStatus.parse(rs.getString("status")));
+        task.setTriggerType(TriggerType.parse(rs.getString("trigger_type")));
+        task.setAfterTaskId(rs.getString("after_task_id"));
         task.setNextRunAt(Sql.instant(rs, "next_run_at"));
         task.setIdempotencyKey(rs.getString("idempotency_key"));
         task.setVersion(rs.getInt("version"));
         task.setCreatedAt(Sql.instant(rs, "created_at"));
         task.setUpdatedAt(Sql.instant(rs, "updated_at"));
         return task;
+    }
+
+    public Task getById(String id) {
+        String sql = "SELECT " + COLUMNS + " FROM tasks WHERE id = ?";
+        try (Connection connection = database.getConnection();
+             PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new NotFoundException("task not found");
+                }
+                return scanTask(rs);
+            }
+        } catch (SQLException ex) {
+            throw new DatabaseException("get task by id", ex);
+        }
+    }
+
+    /** Adds one job outside the scheduler (webhook or manual trigger). */
+    public void enqueueJob(Task task, Job job) {
+        try (Connection connection = database.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                insertJobs(connection, List.of(job), Instant.now());
+                connection.commit();
+            } catch (SQLException | RuntimeException ex) {
+                connection.rollback();
+                if (ex instanceof SQLException) {
+                    throw new DatabaseException("enqueue job", ex);
+                }
+                throw (RuntimeException) ex;
+            }
+        } catch (SQLException ex) {
+            throw new DatabaseException("enqueue job", ex);
+        }
+    }
+
+    /**
+     * Creates one child job for every active after_task task that depends on
+     * this parent task. The unique (task_id, parent_job_id) key makes repeated
+     * calls harmless.
+     */
+    public int enqueueAfterTasks(String parentTaskId, String parentJobId, Instant now) {
+        String select = "SELECT " + COLUMNS + " FROM tasks "
+                + "WHERE status = 'active' AND trigger_type = 'after_task' "
+                + "AND after_task_id = ? LIMIT 100";
+        try (Connection connection = database.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                List<Job> jobs = new ArrayList<>();
+                try (PreparedStatement ps = connection.prepareStatement(select)) {
+                    ps.setString(1, parentTaskId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            Task child = scanTask(rs);
+                            Job job = child.newJob(now);
+                            job.setParentJobId(parentJobId);
+                            jobs.add(job);
+                        }
+                    }
+                }
+                if (!jobs.isEmpty()) {
+                    insertJobs(connection, jobs, now);
+                }
+                connection.commit();
+                return jobs.size();
+            } catch (SQLException | RuntimeException ex) {
+                connection.rollback();
+                if (ex instanceof SQLException) {
+                    throw new DatabaseException("enqueue after-task jobs", ex);
+                }
+                throw (RuntimeException) ex;
+            }
+        } catch (SQLException ex) {
+            throw new DatabaseException("enqueue after-task jobs", ex);
+        }
     }
 
 }

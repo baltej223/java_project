@@ -72,7 +72,8 @@ public class WebUi implements HttpHandler {
                 || path.equals("/tasks") || path.startsWith("/tasks/")
                 || path.equals("/jobs") || path.startsWith("/jobs/")
                 || path.equals("/dlq") || path.startsWith("/dlq/")
-                || path.equals("/auth") || path.startsWith("/auth/");
+                || path.equals("/auth") || path.startsWith("/auth/")
+                || path.equals("/hooks") || path.startsWith("/hooks/");
     }
 
     private void serve(HttpExchange exchange, String path) throws IOException {

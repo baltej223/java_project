@@ -1743,7 +1743,25 @@ If asked "what did you simplify?":
 
 ---
 
-## 22. Web console
+## 22. Event triggers
+
+A task has `trigger_type`:
+
+| Trigger | Behaviour |
+|---|---|
+| `cron` | the existing scheduler path: now, once, or cron |
+| `webhook` | `POST /hooks/{id}` with `X-Chroner-Signature: sha256=<hex>` |
+| `manual` | `POST /tasks/{id}/run` |
+| `after_task` | creates a job when the parent task's job succeeds |
+
+The webhook secret is derived as `HMAC-SHA256(SECRETS_KEY, "webhook:" + task_id)`
+and is returned only to the authenticated tenant. No extra secret is stored.
+
+A succeeded job is fanned out by `AfterTaskLoop`; the unique
+`(task_id, parent_job_id)` key makes the insert idempotent and
+`successors_enqueued` prevents repeated scanning.
+
+## 23. Web console
 
 The console is a small React SPA in `frontend/`. It is not a second server:
 the Java `all` mode serves the built files and the JSON API from the same

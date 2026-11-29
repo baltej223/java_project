@@ -6,6 +6,7 @@ import com.example.chroner.domain.Job;
 import com.example.chroner.domain.NotFoundException;
 import com.example.chroner.domain.Task;
 import com.example.chroner.domain.TaskStatus;
+import com.example.chroner.domain.TriggerType;
 
 import java.time.Instant;
 import java.util.List;
@@ -34,16 +35,22 @@ public class TaskService {
         input.setCreatedAt(now);
         input.setUpdatedAt(now);
 
+        if (input.getTriggerType() == TriggerType.AFTER_TASK) {
+            tasks.get(tenantId, input.getAfterTaskId());
+        }
+
         Job firstJob = null;
-        if (input.getCron().isEmpty() && input.getAt() == null) {
-            // "now": the task and its first job are saved in one transaction.
-            firstJob = input.newJob(now);
-        } else {
-            Instant next = input.firstRun(now);
-            if (next == null) {
-                throw new DomainException("cron expression has no next run");
+        if (input.getTriggerType() == TriggerType.CRON) {
+            if (input.getCron().isEmpty() && input.getAt() == null) {
+                // "now": the task and its first job are saved in one transaction.
+                firstJob = input.newJob(now);
+            } else {
+                Instant next = input.firstRun(now);
+                if (next == null) {
+                    throw new DomainException("cron expression has no next run");
+                }
+                input.setNextRunAt(next);
             }
-            input.setNextRunAt(next);
         }
         return tasks.create(input, firstJob);
     }
@@ -67,9 +74,15 @@ public class TaskService {
             input.getRequest().setBody(task.getRequest().getBody());
         }
 
+        if (input.getTriggerType() == TriggerType.AFTER_TASK) {
+            tasks.get(tenantId, input.getAfterTaskId());
+        }
+
         boolean scheduleChanged = !input.getCron().equals(task.getCron())
                 || !input.getTimezone().equals(task.getTimezone())
-                || !sameInstant(input.getAt(), task.getAt());
+                || !sameInstant(input.getAt(), task.getAt())
+                || input.getTriggerType() != task.getTriggerType()
+                || !sameString(input.getAfterTaskId(), task.getAfterTaskId());
 
         task.setName(input.getName());
         task.setCron(input.getCron());
@@ -79,8 +92,12 @@ public class TaskService {
         task.setRequest(input.getRequest());
         task.setTimeoutMs(input.getTimeoutMs());
         task.setRetry(input.getRetry());
+        task.setTriggerType(input.getTriggerType());
+        task.setAfterTaskId(input.getAfterTaskId());
 
-        if (scheduleChanged) {
+        if (task.getTriggerType() != TriggerType.CRON) {
+            task.setNextRunAt(null);
+        } else if (scheduleChanged) {
             Instant next = task.firstRun(Instant.now());
             if (next == null && !task.getCron().isEmpty()) {
                 throw new DomainException("cron expression has no next run");
@@ -102,6 +119,17 @@ public class TaskService {
         setStatus(tenantId, id, TaskStatus.DELETED);
     }
 
+    /** Manual "Run now" trigger. */
+    public Job runNow(String tenantId, String id) {
+        Task task = tasks.get(tenantId, id);
+        if (task.getStatus() == TaskStatus.DELETED) {
+            throw new NotFoundException("task not found");
+        }
+        Job job = task.newJob(Instant.now());
+        tasks.enqueueJob(task, job);
+        return job;
+    }
+
     private Task setStatus(String tenantId, String id, TaskStatus status) {
         Task task = tasks.get(tenantId, id);
         if (task.getStatus() == TaskStatus.DELETED) {
@@ -109,6 +137,7 @@ public class TaskService {
         }
         if (status == TaskStatus.ACTIVE
                 && task.getStatus() == TaskStatus.PAUSED
+                && task.getTriggerType() == TriggerType.CRON
                 && !task.getCron().isEmpty()) {
             // Runs missed while paused are skipped on purpose.
             task.setNextRunAt(task.nextAfter(Instant.now()));
@@ -127,6 +156,10 @@ public class TaskService {
     }
 
     private static boolean sameInstant(Instant a, Instant b) {
+        return (a == null && b == null) || (a != null && a.equals(b));
+    }
+
+    private static boolean sameString(String a, String b) {
         return (a == null && b == null) || (a != null && a.equals(b));
     }
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
-import type { CreateTaskInput, Priority, TaskRequest } from '../types'
+import type { CreateTaskInput, Priority, Task, TaskRequest, TriggerType } from '../types'
 import { CheckIcon, ClockIcon, CodeIcon, ZapIcon } from '../components/Icons'
 
 type ScheduleMode = 'now' | 'at' | 'cron'
@@ -24,6 +24,9 @@ export function TaskFormPage() {
   const [url, setUrl] = useState('')
   const [method, setMethod] = useState('POST')
   const [priority, setPriority] = useState<Priority>('normal')
+  const [triggerType, setTriggerType] = useState<TriggerType>('cron')
+  const [afterTaskId, setAfterTaskId] = useState('')
+  const [parentTasks, setParentTasks] = useState<Task[]>([])
   const [schedule, setSchedule] = useState<ScheduleMode>('now')
   const [at, setAt] = useState('')
   const [cron, setCron] = useState('')
@@ -37,6 +40,12 @@ export function TaskFormPage() {
   const [preserveSecrets, setPreserveSecrets] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    api.listTasks()
+      .then((items) => setParentTasks(items.filter((item) => item.id !== id)))
+      .catch(() => setParentTasks([]))
+  }, [id])
 
   useEffect(() => {
     if (!id) {
@@ -54,6 +63,8 @@ export function TaskFormPage() {
         setUrl(task.request.url)
         setMethod(task.request.method)
         setPriority(task.priority)
+        setTriggerType(task.trigger_type)
+        setAfterTaskId(task.after_task_id ?? '')
         setSchedule(task.cron ? 'cron' : task.at ? 'at' : 'now')
         setAt(task.at ? toLocalInput(task.at) : '')
         setCron(task.cron)
@@ -101,20 +112,29 @@ export function TaskFormPage() {
       const request: TaskRequest = { method: method.toUpperCase(), url, headers, body }
       const input: CreateTaskInput = {
         name,
+        trigger_type: triggerType,
         timezone,
         priority,
         request,
         timeout_ms: timeoutMs,
         retry: { max_attempts: maxAttempts, backoff_ms: backoffMs },
       }
-      if (schedule === 'cron') {
-        input.cron = cron
-      }
-      if (schedule === 'at') {
-        if (!at) {
-          throw new Error('Choose a date and time.')
+      if (triggerType === 'after_task') {
+        if (!afterTaskId) {
+          throw new Error('Choose the task that must succeed first.')
         }
-        input.at = new Date(at).toISOString()
+        input.after_task_id = afterTaskId
+      }
+      if (triggerType === 'cron') {
+        if (schedule === 'cron') {
+          input.cron = cron
+        }
+        if (schedule === 'at') {
+          if (!at) {
+            throw new Error('Choose a date and time.')
+          }
+          input.at = new Date(at).toISOString()
+        }
       }
       if (editing) {
         input.preserve_secrets = preserveSecrets
@@ -135,11 +155,17 @@ export function TaskFormPage() {
     return <div className="card h-96 animate-pulse bg-white" />
   }
 
-  const scheduleLabel = schedule === 'cron'
-    ? (cron || 'cron expression')
-    : schedule === 'at'
-      ? (at ? new Date(at).toLocaleString() : 'choose a time')
-      : 'run now'
+  const scheduleLabel = triggerType === 'cron'
+    ? schedule === 'cron'
+      ? (cron || 'cron expression')
+      : schedule === 'at'
+        ? (at ? new Date(at).toLocaleString() : 'choose a time')
+        : 'run now'
+    : triggerType === 'webhook'
+      ? 'webhook'
+      : triggerType === 'manual'
+        ? 'manual'
+        : 'after parent task'
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -177,8 +203,8 @@ export function TaskFormPage() {
 
         <section className="card p-5 sm:p-6">
           <div className="mb-5">
-            <h3 className="section-title">Schedule</h3>
-            <p className="section-copy">Run now, once, or on a recurring cron expression.</p>
+            <h3 className="section-title">Trigger &amp; schedule</h3>
+            <p className="section-copy">Cron, inbound webhook, manual run, or after another task.</p>
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
             <label>
@@ -199,36 +225,86 @@ export function TaskFormPage() {
               </select>
             </label>
             <label>
-              <span className="label">Trigger</span>
+              <span className="label">Trigger source</span>
               <select
-                id="schedule"
-                name="schedule"
+                id="trigger_type"
+                name="trigger_type"
                 className="input"
-                value={schedule}
+                value={triggerType}
                 onChange={(e) => {
                   const value = e.target.value
-                  setSchedule(value === 'at' || value === 'cron' ? value : 'now')
+                  setTriggerType(value === 'webhook' || value === 'manual' || value === 'after_task' ? value : 'cron')
                 }}
               >
-                <option value="now">Now</option>
-                <option value="at">At a time</option>
-                <option value="cron">Cron</option>
+                <option value="cron">Cron / schedule</option>
+                <option value="webhook">Webhook</option>
+                <option value="manual">Manual</option>
+                <option value="after_task">After a task</option>
               </select>
             </label>
-            <label>
+            {triggerType === 'cron' && (
+              <label>
+                <span className="label">When</span>
+                <select
+                  id="schedule"
+                  name="schedule"
+                  className="input"
+                  value={schedule}
+                  onChange={(e) => {
+                    const value = e.target.value
+                    setSchedule(value === 'at' || value === 'cron' ? value : 'now')
+                  }}
+                >
+                  <option value="now">Now</option>
+                  <option value="at">At a time</option>
+                  <option value="cron">Cron</option>
+                </select>
+              </label>
+            )}
+          </div>
+
+          {triggerType === 'after_task' && (
+            <label className="mt-4 block">
+              <span className="label">Parent task</span>
+              <select id="after_task_id" name="after_task_id" className="input" value={afterTaskId} onChange={(e) => setAfterTaskId(e.target.value)}>
+                <option value="">Choose a task…</option>
+                {parentTasks.map((parent) => (
+                  <option key={parent.id} value={parent.id}>{parent.name}</option>
+                ))}
+              </select>
+              <span className="mt-1 block text-xs text-slate-500">Starts only after this task&apos;s job succeeds.</span>
+            </label>
+          )}
+
+          {triggerType === 'webhook' && (
+            <p className="mt-4 rounded-xl border border-sky-100 bg-sky-50 px-3.5 py-2.5 text-xs leading-5 text-sky-800">
+              Save the task, then use the webhook URL and secret on the task detail page. Requests need an
+              <code className="mx-1 rounded bg-white px-1 py-0.5">X-Chroner-Signature</code>
+              HMAC header.
+            </p>
+          )}
+
+          {triggerType === 'manual' && (
+            <p className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs leading-5 text-slate-600">
+              No automatic schedule. Use <strong>Run now</strong> on the task detail page.
+            </p>
+          )}
+
+          {triggerType === 'cron' && (
+            <label className="mt-4 block sm:max-w-xs">
               <span className="label">Timezone</span>
               <input id="timezone" name="timezone" className="input" value={timezone} onChange={(e) => setTimezone(e.target.value)} />
             </label>
-          </div>
+          )}
 
-          {schedule === 'at' && (
+          {triggerType === 'cron' && schedule === 'at' && (
             <label className="mt-4 block">
               <span className="label">Run at (your local time)</span>
               <input id="at" name="at" className="input" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
             </label>
           )}
 
-          {schedule === 'cron' && (
+          {triggerType === 'cron' && schedule === 'cron' && (
             <label className="mt-4 block">
               <span className="label">Cron expression</span>
               <input id="cron" name="cron" className="input font-mono" value={cron} onChange={(e) => setCron(e.target.value)} placeholder="0 9 * * *" />

@@ -1,4 +1,4 @@
-import type { CreateTaskInput, Job, LoginResponse, Task } from './types'
+import type { CreateTaskInput, Job, LoginResponse, Task, WebhookInfo } from './types'
 
 export const TOKEN_KEY = 'chroner_token'
 const TENANT_KEY = 'chroner_tenant'
@@ -178,5 +178,13 @@ export const api = {
 
   retryJob(id: string): Promise<Job> {
     return request<Job>(`/jobs/${id}/retry`, { method: 'POST' })
+  },
+
+  runTask(id: string): Promise<Job> {
+    return request<Job>(`/tasks/${id}/run`, { method: 'POST' })
+  },
+
+  webhookInfo(id: string): Promise<WebhookInfo> {
+    return request<WebhookInfo>(`/tasks/${id}/webhook`)
   },
 }

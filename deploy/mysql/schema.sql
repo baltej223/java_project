@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   max_attempts    INT          NOT NULL,
   backoff_ms      INT          NOT NULL,
   status          ENUM('active','paused','deleted') NOT NULL,
+  trigger_type    ENUM('cron','webhook','manual','after_task') NOT NULL DEFAULT 'cron',
+  after_task_id   CHAR(36)     NULL,
   next_run_at     DATETIME(3)  NULL,
   idempotency_key VARCHAR(255) NULL,
   version         INT          NOT NULL,
@@ -33,6 +35,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   id               CHAR(36)     NOT NULL PRIMARY KEY,
   tenant_id        VARCHAR(64)  NOT NULL,
   task_id          CHAR(36)     NOT NULL,
+  parent_job_id    CHAR(36)     NULL,
   scheduled_at     DATETIME(3)  NOT NULL,
   priority         TINYINT      NOT NULL,
   method           VARCHAR(10)  NOT NULL,
@@ -42,6 +45,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   max_attempts     INT          NOT NULL,
   backoff_ms       INT          NOT NULL,
   status           ENUM('pending','running','succeeded','dead') NOT NULL,
+  successors_enqueued TINYINT(1) NOT NULL DEFAULT 0,
   attempt          INT          NOT NULL DEFAULT 0,
   next_attempt_at  DATETIME(3)  NOT NULL,
   worker_id        VARCHAR(64)  NULL,
@@ -58,7 +62,9 @@ CREATE TABLE IF NOT EXISTS jobs (
   KEY idx_archive (status, finished_at),
   KEY idx_dlq     (tenant_id, status),
   KEY idx_task    (tenant_id, task_id, scheduled_at),
-  UNIQUE KEY uq_task_run (task_id, scheduled_at)
+  KEY idx_after_task (status, successors_enqueued),
+  UNIQUE KEY uq_task_run (task_id, scheduled_at),
+  UNIQUE KEY uq_after_run (task_id, parent_job_id)
 ) ENGINE=InnoDB;
 
 -- The Java version's replacement for Cassandra. Append-only until the

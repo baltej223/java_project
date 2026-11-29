@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
-import type { Job, Task } from '../types'
+import type { Job, Task, WebhookInfo } from '../types'
 import { formatDate } from '../format'
 import { PriorityBadge, StatusBadge } from '../components/Badges'
 import { RunTimeline } from '../components/RunTimeline'
@@ -21,6 +21,8 @@ export function TaskDetailPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [webhookInfo, setWebhookInfo] = useState<WebhookInfo | null>(null)
+  const [notice, setNotice] = useState('')
 
   async function load(taskId: string) {
     setLoading(true)
@@ -29,6 +31,15 @@ export function TaskDetailPage() {
       const [current, history] = await Promise.all([api.getTask(taskId), api.taskJobs(taskId, 100)])
       setTask(current)
       setJobs(history)
+      if (current.trigger_type === 'webhook') {
+        try {
+          setWebhookInfo(await api.webhookInfo(taskId))
+        } catch {
+          setWebhookInfo(null)
+        }
+      } else {
+        setWebhookInfo(null)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load task')
     } finally {
@@ -77,6 +88,30 @@ export function TaskDetailPage() {
     }
   }
 
+  async function runNow() {
+    if (!task) return
+    setBusy(true)
+    setNotice('')
+    try {
+      const job = await api.runTask(task.id)
+      setNotice(`Queued job ${job.id}`)
+      await load(task.id)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not run task')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function copy(label: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value)
+      setNotice(`${label} copied`)
+    } catch {
+      setError('Could not copy to the clipboard')
+    }
+  }
+
   async function retry(job: Job) {
     setBusy(true)
     try {
@@ -112,10 +147,19 @@ export function TaskDetailPage() {
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <StatusBadge status={task.status} />
               <PriorityBadge priority={task.priority} />
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold capitalize text-slate-600">
+                {task.trigger_type.replace('_', ' ')}
+              </span>
             </div>
           )}
         </div>
-        <div className="flex shrink-0 gap-2">
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {task?.trigger_type === 'manual' && (
+            <button className="btn-primary" disabled={busy} onClick={() => void runNow()}>
+              <PlayIcon className="h-4 w-4" />
+              Run now
+            </button>
+          )}
           {task && (
             <Link to={`/tasks/${task.id}/edit`} className="btn-secondary">
               <PencilIcon className="h-4 w-4" />
@@ -138,6 +182,10 @@ export function TaskDetailPage() {
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</div>
       )}
 
+      {notice && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>
+      )}
+
       {loading ? (
         <div className="space-y-4">
           <div className="card h-48 animate-pulse bg-white" />
@@ -155,7 +203,15 @@ export function TaskDetailPage() {
               <Info label="Timeout">{task.timeout_ms} ms</Info>
               <Info label="Retry">{task.retry.max_attempts} attempts</Info>
               <Info label="Backoff">{task.retry.backoff_ms} ms</Info>
+              <Info label="Trigger">{task.trigger_type.replace('_', ' ')}</Info>
               <Info label="Next run">{formatDate(task.next_run_at)}</Info>
+              {task.trigger_type === 'after_task' && (
+                <Info label="After task" wide>
+                  {task.after_task_id
+                    ? <Link className="text-indigo-600 hover:text-indigo-500" to={`/tasks/${task.after_task_id}`}>{task.after_task_id}</Link>
+                    : '—'}
+                </Info>
+              )}
               <Info label="Schedule" wide>
                 {task.cron
                   ? <span className="font-mono text-xs">{task.cron} <span className="font-sans text-slate-400">({task.timezone})</span></span>
@@ -171,6 +227,33 @@ export function TaskDetailPage() {
               <Info label="Version">v{task.version}</Info>
             </div>
           </section>
+
+          {webhookInfo && (
+            <section className="card overflow-hidden">
+              <div className="border-b border-slate-200/80 px-5 py-4">
+                <h3 className="section-title">Webhook trigger</h3>
+                <p className="section-copy">Sign the raw body with the secret in the <code>X-Chroner-Signature: sha256=&lt;hex&gt;</code> header.</p>
+              </div>
+              <div className="space-y-4 p-5">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">URL</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <code className="min-w-0 flex-1 break-all rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-700">
+                      {window.location.origin}{webhookInfo.url}
+                    </code>
+                    <button className="btn-secondary" onClick={() => void copy('Webhook URL', `${window.location.origin}${webhookInfo.url}`)}>Copy</button>
+                  </div>
+                </div>
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">Secret</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <code className="min-w-0 flex-1 break-all rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-700">{webhookInfo.secret}</code>
+                    <button className="btn-secondary" onClick={() => void copy('Webhook secret', webhookInfo.secret)}>Copy</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
 
           <section className="card">
             <div className="flex items-center justify-between border-b border-slate-200/80 px-5 py-4">

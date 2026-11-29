@@ -1,6 +1,7 @@
 export type Priority = 'critical' | 'high' | 'normal' | 'low'
 export type TaskStatus = 'active' | 'paused' | 'deleted'
 export type JobStatus = 'pending' | 'running' | 'succeeded' | 'dead'
+export type TriggerType = 'cron' | 'webhook' | 'manual' | 'after_task'
 
 export interface TaskRequest {
   method: string
@@ -26,6 +27,8 @@ export interface Task {
   timeout_ms: number
   retry: RetryPolicy
   status: TaskStatus
+  trigger_type: TriggerType
+  after_task_id?: string
   next_run_at?: string
   version: number
   created_at: string
@@ -56,6 +59,8 @@ export interface Job {
 
 export interface CreateTaskInput {
   name: string
+  trigger_type?: TriggerType
+  after_task_id?: string
   preserve_secrets?: boolean
   cron?: string
   at?: string
@@ -75,4 +80,9 @@ export interface LoginResponse {
   tenant_id: string
   username: string
   expires_at: string
+}
+
+export interface WebhookInfo {
+  url: string
+  secret: string
 }

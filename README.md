@@ -30,6 +30,8 @@ write**. If one side fails, they disagree forever. Chroner has one write.
 
 ## Features
 
+- **Trigger sources:** cron/one-shot, inbound HMAC-signed webhook, manual run, or
+  after another task succeeds.
 - **Schedules:** run now, once at a timestamp, or on a five-field cron
   expression in any IANA timezone.
 - **Priorities:** `critical`, `high`, `normal`, `low`, with an anti-starvation
@@ -75,7 +77,7 @@ flowchart LR
 ```
 
 One JVM can run every role (`all`), or one role at a time (`scheduler`,
-`executor`, `reconciler`, `archiver`, `task-api`, `job-api`, `echo`). The JSON
+`executor`, `reconciler`, `after-task`, `archiver`, `task-api`, `job-api`, `echo`). The JSON
 API and the React console share port `8080`, so there is no CORS and no Node
 process in production.
 
@@ -191,6 +193,7 @@ Wrong credentials return `401` with a generic message.
 | `GET /tasks` | list up to 500 tasks |
 | `GET /tasks/{id}` | one task |
 | `PUT /tasks/{id}` | full replace; optional `preserve_secrets` |
+| `POST /tasks/{id}/run` | manual run now |
 | `POST /tasks/{id}/pause` | stop planning new jobs |
 | `POST /tasks/{id}/resume` | resume; cron restarts from now |
 | `DELETE /tasks/{id}` | soft delete |
@@ -231,6 +234,20 @@ To edit without touching stored secrets:
 }
 ```
 
+### Webhook
+
+A webhook task returns its URL and derived secret from
+`GET /tasks/{id}/webhook`. The secret is derived from `SECRETS_KEY`; it is not
+stored separately.
+
+```bash
+BODY='{"event":"push"}'
+SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$SECRET" -hex | sed 's/^.* //')
+curl -X POST http://localhost:8080/hooks/TASK_ID \
+  -H "X-Chroner-Signature: sha256=$SIG" \
+  -H 'Content-Type: application/json' -d "$BODY"
+```
+
 ### Jobs and DLQ
 
 | Method and path | Description |
@@ -239,6 +256,8 @@ To edit without touching stored secrets:
 | `POST /jobs/{id}/retry` | return a dead job to pending with one more attempt |
 | `GET /tasks/{id}/jobs?limit=n` | merged hot + archived history |
 | `GET /dlq` | up to 500 dead jobs |
+| `POST /hooks/{id}` | public webhook; requires `X-Chroner-Signature` |
+| `GET /tasks/{id}/webhook` | webhook URL and derived secret |
 | `GET /healthz` | health check, no auth |
 
 `limit` defaults to 50; values ≤ 0 or > 500 become 50.

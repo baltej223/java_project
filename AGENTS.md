@@ -12,9 +12,9 @@ This file tells any coding agent (or teammate) how to work in this repository.
 
 ## Current phase
 
-The v1 implementation is complete: domain, MySQL stores, six service roles,
-REST APIs, CLI, React console with login, task editing, Docker stack, and
-tests. Continue with small, tested changes.
+The v1 implementation is complete: domain, MySQL stores, background roles,
+REST APIs, CLI, React console with login, task editing, event triggers, Docker
+stack, and tests. Continue with small, tested changes.
 
 ## Product in one paragraph
 
@@ -45,6 +45,9 @@ table; there is no Kafka, RabbitMQ, or Redis.
     archived.
 11. Task creation is idempotent on `(tenant_id, Idempotency-Key)`.
 12. History is written before the hot row is deleted.
+13. Triggers are `cron`, `webhook`, `manual`, and `after_task`. Webhooks verify
+    an HMAC of the raw body; after-task children are idempotent on
+    `(task_id, parent_job_id)`.
 
 ## Stack
 

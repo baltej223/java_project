@@ -195,11 +195,17 @@ export function TasksPage() {
                     <td className="table-cell"><StatusBadge status={task.status} /></td>
                     <td className="table-cell"><PriorityBadge priority={task.priority} /></td>
                     <td className="table-cell text-slate-600">
-                      {task.cron
-                        ? <span className="font-mono text-xs">{task.cron}<span className="ml-1 font-sans text-slate-400">{task.timezone}</span></span>
-                        : task.at
-                          ? `once · ${formatDate(task.at)}`
-                          : 'now'}
+                      {task.trigger_type !== 'cron' ? (
+                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium capitalize text-slate-600">
+                          {task.trigger_type.replace('_', ' ')}
+                        </span>
+                      ) : task.cron ? (
+                        <span className="font-mono text-xs">{task.cron}<span className="ml-1 font-sans text-slate-400">{task.timezone}</span></span>
+                      ) : task.at ? (
+                        `once · ${formatDate(task.at)}`
+                      ) : (
+                        'now'
+                      )}
                     </td>
                     <td className="table-cell text-slate-500">{formatDate(task.next_run_at)}</td>
                     <td className="table-cell">

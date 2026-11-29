@@ -1,12 +1,17 @@
 package com.example.chroner.http;
 
+import com.example.chroner.domain.DomainException;
+import com.example.chroner.domain.Task;
+import com.example.chroner.domain.TriggerType;
+import com.example.chroner.security.WebhookSigner;
 import com.example.chroner.services.TaskService;
 
 public final class TaskApi {
     private TaskApi() {
     }
 
-    public static Router router(TaskService service, String jwtSecret) {
+    public static Router router(TaskService service, String jwtSecret,
+                                WebhookSigner signer) {
         Router router = new Router(jwtSecret);
 
         router.add("POST", "/tasks", 201, (tenant, params, body, exchange) -> {
@@ -39,6 +44,21 @@ public final class TaskApi {
             service.delete(tenant, params.get("id"));
             return null;
         });
+
+        router.add("POST", "/tasks/{id}/run", 200,
+                (tenant, params, body, exchange) ->
+                        service.runNow(tenant, params.get("id")));
+
+        router.add("GET", "/tasks/{id}/webhook", 200,
+                (tenant, params, body, exchange) -> {
+                    Task task = service.get(tenant, params.get("id"));
+                    if (task.getTriggerType() != TriggerType.WEBHOOK) {
+                        throw new DomainException("task is not a webhook trigger");
+                    }
+                    return new WebhookInfo(
+                            "/hooks/" + task.getId(),
+                            signer.secret(task.getId()));
+                });
 
         return router;
     }

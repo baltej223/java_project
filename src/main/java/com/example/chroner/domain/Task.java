@@ -27,6 +27,8 @@ public class Task {
     private int timeoutMs;
     private RetryPolicy retry = new RetryPolicy();
     private TaskStatus status = TaskStatus.ACTIVE;
+    private TriggerType triggerType = TriggerType.CRON;
+    private String afterTaskId;
     private Instant nextRunAt;
 
     @JsonIgnore
@@ -46,9 +48,26 @@ public class Task {
             throw new DomainException("name is required (max 255 chars)");
         }
 
+        if (triggerType == null) {
+            triggerType = TriggerType.CRON;
+        }
         cron = cron == null ? "" : cron.trim();
         if (!cron.isEmpty() && at != null) {
             throw new DomainException("set cron or at, not both");
+        }
+        if (triggerType != TriggerType.CRON) {
+            if (!cron.isEmpty() || at != null) {
+                throw new DomainException(
+                        "cron and at are only valid with the cron trigger");
+            }
+        } else {
+            afterTaskId = null;
+        }
+        if (triggerType == TriggerType.AFTER_TASK) {
+            if (afterTaskId == null || afterTaskId.isBlank()) {
+                throw new DomainException("after_task trigger requires after_task_id");
+            }
+            afterTaskId = afterTaskId.trim();
         }
 
         timezone = timezone == null || timezone.isBlank() ? "UTC" : timezone.trim();
@@ -129,6 +148,9 @@ public class Task {
 
     /** When the task is first due, given the current time. */
     public Instant firstRun(Instant now) {
+        if (triggerType != TriggerType.CRON) {
+            return null;
+        }
         if (!cron.isEmpty()) {
             return nextAfter(now);
         }
@@ -265,6 +287,22 @@ public class Task {
 
     public void setNextRunAt(Instant nextRunAt) {
         this.nextRunAt = nextRunAt;
+    }
+
+    public TriggerType getTriggerType() {
+        return triggerType;
+    }
+
+    public void setTriggerType(TriggerType triggerType) {
+        this.triggerType = triggerType;
+    }
+
+    public String getAfterTaskId() {
+        return afterTaskId;
+    }
+
+    public void setAfterTaskId(String afterTaskId) {
+        this.afterTaskId = afterTaskId;
     }
 
     @JsonIgnore

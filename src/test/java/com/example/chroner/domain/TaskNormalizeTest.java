@@ -83,4 +83,23 @@ class TaskNormalizeTest {
         task.getRetry().setMaxAttempts(26);
         assertThrows(DomainException.class, task::normalize);
     }
+    @Test
+    void afterTaskRequiresParent() {
+        Task task = valid();
+        task.setTriggerType(TriggerType.AFTER_TASK);
+        assertThrows(DomainException.class, task::normalize);
+
+        task.setAfterTaskId("parent-id");
+        task.normalize();
+        assertEquals(TriggerType.AFTER_TASK, task.getTriggerType());
+    }
+
+    @Test
+    void nonCronTriggersCannotHaveASchedule() {
+        Task task = valid();
+        task.setTriggerType(TriggerType.WEBHOOK);
+        task.setCron("0 9 * * *");
+        assertThrows(DomainException.class, task::normalize);
+    }
+
 }

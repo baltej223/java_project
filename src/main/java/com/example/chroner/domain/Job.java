@@ -9,6 +9,7 @@ public class Job {
     private String id;
     private String tenantId;
     private String taskId;
+    private String parentJobId;
     private Instant scheduledAt;
     private Priority priority = Priority.NORMAL;
     private RequestSpec request = new RequestSpec();
@@ -88,6 +89,14 @@ public class Job {
 
     public void setTaskId(String taskId) {
         this.taskId = taskId;
+    }
+
+    public String getParentJobId() {
+        return parentJobId;
+    }
+
+    public void setParentJobId(String parentJobId) {
+        this.parentJobId = parentJobId;
     }
 
     public Instant getScheduledAt() {

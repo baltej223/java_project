@@ -4,6 +4,7 @@ import com.example.chroner.domain.Priority;
 import com.example.chroner.domain.RequestSpec;
 import com.example.chroner.domain.RetryPolicy;
 import com.example.chroner.domain.Task;
+import com.example.chroner.domain.TriggerType;
 
 import java.time.Instant;
 
@@ -18,6 +19,8 @@ public class TaskInput {
     private int timeoutMs;
     private RetryPolicy retry = new RetryPolicy();
     private boolean preserveSecrets;
+    private TriggerType triggerType = TriggerType.CRON;
+    private String afterTaskId;
 
     public Task toTask() {
         Task task = new Task();
@@ -29,6 +32,8 @@ public class TaskInput {
         task.setRequest(request);
         task.setTimeoutMs(timeoutMs);
         task.setRetry(retry);
+        task.setTriggerType(triggerType);
+        task.setAfterTaskId(afterTaskId);
         return task;
     }
 
@@ -98,6 +103,22 @@ public class TaskInput {
 
     public void setPreserveSecrets(boolean preserveSecrets) {
         this.preserveSecrets = preserveSecrets;
+    }
+
+    public TriggerType getTriggerType() {
+        return triggerType;
+    }
+
+    public void setTriggerType(TriggerType triggerType) {
+        this.triggerType = triggerType;
+    }
+
+    public String getAfterTaskId() {
+        return afterTaskId;
+    }
+
+    public void setAfterTaskId(String afterTaskId) {
+        this.afterTaskId = afterTaskId;
     }
 
     public void setRetry(RetryPolicy retry) {
