@@ -24,6 +24,7 @@ import com.example.chroner.services.ExecutorLoop;
 import com.example.chroner.services.JobService;
 import com.example.chroner.services.ReconcilerLoop;
 import com.example.chroner.services.SchedulerLoop;
+import com.example.chroner.services.StepRunner;
 import com.example.chroner.services.TaskService;
 import com.example.chroner.services.WebhookService;
 import com.sun.net.httpserver.HttpHandler;
@@ -162,7 +163,8 @@ public final class Main {
         Database database = database(config);
         JobStore jobs = new JobStore(database, cipher(config));
         HttpCaller caller = new HttpCaller(config.getExecutorAllowCidrs());
-        ExecutorLoop loop = new ExecutorLoop(jobs, caller, config.getWorkerId(),
+        StepRunner stepRunner = new StepRunner(caller, database, config);
+        ExecutorLoop loop = new ExecutorLoop(jobs, stepRunner, config.getWorkerId(),
                 config.getExecutorWorkers(), config.getExecutorPollMs());
         List<Thread> threads = new ArrayList<>();
         startLoop(threads, "chroner-executor", loop);
@@ -216,6 +218,7 @@ public final class Main {
         TaskService taskService = new TaskService(tasks);
         JobService jobService = new JobService(jobs, history);
         HttpCaller caller = new HttpCaller(config.getExecutorAllowCidrs());
+        StepRunner stepRunner = new StepRunner(caller, database, config);
 
         ExecutorService taskPool = Executors.newFixedThreadPool(16, daemonFactory("task-api"));
         ExecutorService jobPool = Executors.newFixedThreadPool(16, daemonFactory("job-api"));
@@ -234,7 +237,7 @@ public final class Main {
         startLoop(threads, "chroner-scheduler", new SchedulerLoop(
                 tasks, config.getSchedulerIntervalMs(),
                 config.getSchedulerLookaheadMs(), config.getSchedulerBatch()));
-        ExecutorLoop executor = new ExecutorLoop(jobs, caller, config.getWorkerId(),
+        ExecutorLoop executor = new ExecutorLoop(jobs, stepRunner, config.getWorkerId(),
                 config.getExecutorWorkers(), config.getExecutorPollMs());
         startLoop(threads, "chroner-executor", executor);
         startLoop(threads, "chroner-reconciler", new ReconcilerLoop(

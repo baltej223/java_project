@@ -48,6 +48,10 @@ table; there is no Kafka, RabbitMQ, or Redis.
 13. Triggers are `cron`, `webhook`, `manual`, and `after_task`. Webhooks verify
     an HMAC of the raw body; after-task children are idempotent on
     `(task_id, parent_job_id)`.
+14. Step types are `http`, `delay`, `condition`, `sql`, and `shell`. SQL is
+    SELECT-only and shell is `sh -c`; both are disabled by default through
+    `EXECUTOR_ALLOW_SQL_STEPS` and `EXECUTOR_ALLOW_SHELL_STEPS`. They are not
+    tenant-isolated; do not enable them for untrusted tenants.
 
 ## Stack
 

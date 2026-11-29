@@ -1,6 +1,5 @@
 package com.example.chroner.services;
 
-import com.example.chroner.call.HttpCaller;
 import com.example.chroner.db.JobStore;
 import com.example.chroner.domain.Job;
 import com.example.chroner.domain.Result;
@@ -20,7 +19,7 @@ public class ExecutorLoop implements Runnable {
     private static final Logger LOG = Logger.getLogger(ExecutorLoop.class.getName());
 
     private final JobStore jobs;
-    private final HttpCaller caller;
+    private final StepRunner steps;
     private final String workerId;
     private final int workers;
     private final long pollMs;
@@ -31,10 +30,10 @@ public class ExecutorLoop implements Runnable {
     private volatile boolean running = true;
     private ScheduledThreadPoolExecutor timers;
 
-    public ExecutorLoop(JobStore jobs, HttpCaller caller, String workerId,
+    public ExecutorLoop(JobStore jobs, StepRunner steps, String workerId,
                         int workers, long pollMs) {
         this.jobs = jobs;
-        this.caller = caller;
+        this.steps = steps;
         this.workerId = workerId;
         this.workers = Math.max(1, workers);
         this.pollMs = Math.max(50, pollMs);
@@ -96,7 +95,7 @@ public class ExecutorLoop implements Runnable {
     private void fire(Job job) {
         Result result = null;
         try {
-            result = caller.call(job);
+            result = steps.run(job);
             job.apply(result);
             boolean saved = jobs.saveResult(job, workerId);
             long lagMs = result.getStartedAt() == null

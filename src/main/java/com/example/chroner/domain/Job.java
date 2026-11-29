@@ -1,8 +1,11 @@
 package com.example.chroner.domain;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class Job {
@@ -13,6 +16,9 @@ public class Job {
     private Instant scheduledAt;
     private Priority priority = Priority.NORMAL;
     private RequestSpec request = new RequestSpec();
+    private StepType stepType = StepType.HTTP;
+    private Map<String, Object> stepConfig = new LinkedHashMap<>();
+    private String payload = "";
     private int timeoutMs;
     private RetryPolicy retry = new RetryPolicy();
     private JobStatus status = JobStatus.PENDING;
@@ -121,6 +127,31 @@ public class Job {
 
     public void setRequest(RequestSpec request) {
         this.request = request;
+    }
+
+    public StepType getStepType() {
+        return stepType;
+    }
+
+    public void setStepType(StepType stepType) {
+        this.stepType = stepType;
+    }
+
+    public Map<String, Object> getStepConfig() {
+        return stepConfig;
+    }
+
+    public void setStepConfig(Map<String, Object> stepConfig) {
+        this.stepConfig = stepConfig == null ? new LinkedHashMap<>() : stepConfig;
+    }
+
+    @JsonIgnore
+    public String getPayload() {
+        return payload;
+    }
+
+    public void setPayload(String payload) {
+        this.payload = payload == null ? "" : payload;
     }
 
     public int getTimeoutMs() {

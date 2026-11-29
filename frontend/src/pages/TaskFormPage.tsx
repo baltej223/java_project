@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
-import type { CreateTaskInput, Priority, Task, TaskRequest, TriggerType } from '../types'
+import type { CreateTaskInput, Priority, StepType, Task, TaskRequest, TriggerType } from '../types'
 import { CheckIcon, ClockIcon, CodeIcon, ZapIcon } from '../components/Icons'
 
 type ScheduleMode = 'now' | 'at' | 'cron'
@@ -25,6 +25,8 @@ export function TaskFormPage() {
   const [method, setMethod] = useState('POST')
   const [priority, setPriority] = useState<Priority>('normal')
   const [triggerType, setTriggerType] = useState<TriggerType>('cron')
+  const [stepType, setStepType] = useState<StepType>('http')
+  const [stepConfigText, setStepConfigText] = useState('{}')
   const [afterTaskId, setAfterTaskId] = useState('')
   const [parentTasks, setParentTasks] = useState<Task[]>([])
   const [schedule, setSchedule] = useState<ScheduleMode>('now')
@@ -64,6 +66,8 @@ export function TaskFormPage() {
         setMethod(task.request.method)
         setPriority(task.priority)
         setTriggerType(task.trigger_type)
+        setStepType(task.step_type)
+        setStepConfigText(JSON.stringify(task.step_config ?? {}, null, 2))
         setAfterTaskId(task.after_task_id ?? '')
         setSchedule(task.cron ? 'cron' : task.at ? 'at' : 'now')
         setAt(task.at ? toLocalInput(task.at) : '')
@@ -109,10 +113,21 @@ export function TaskFormPage() {
         }
       }
 
+      let stepConfig: Record<string, unknown> = {}
+      if (stepType !== 'http' && stepConfigText.trim()) {
+        const parsed: unknown = JSON.parse(stepConfigText)
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error('Step configuration must be a JSON object.')
+        }
+        stepConfig = parsed as Record<string, unknown>
+      }
+
       const request: TaskRequest = { method: method.toUpperCase(), url, headers, body }
       const input: CreateTaskInput = {
         name,
         trigger_type: triggerType,
+        step_type: stepType,
+        step_config: stepConfig,
         timezone,
         priority,
         request,
@@ -187,18 +202,55 @@ export function TaskFormPage() {
               <input id="name" name="name" className="input" value={name} onChange={(e) => setName(e.target.value)} required maxLength={255} placeholder="daily-report" />
             </label>
             <label>
-              <span className="label">Method</span>
-              <select id="method" name="method" className="input" value={method} onChange={(e) => setMethod(e.target.value)}>
-                {['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((verb) => (
-                  <option key={verb} value={verb}>{verb}</option>
-                ))}
+              <span className="label">Step type</span>
+              <select
+                id="step_type"
+                name="step_type"
+                className="input"
+                value={stepType}
+                onChange={(e) => {
+                  const value = e.target.value
+                  setStepType(value === 'delay' || value === 'condition' || value === 'sql' || value === 'shell' ? value : 'http')
+                }}
+              >
+                <option value="http">HTTP request</option>
+                <option value="delay">Delay</option>
+                <option value="condition">Condition</option>
+                <option value="sql">SQL (read-only)</option>
+                <option value="shell">Shell (gated)</option>
               </select>
             </label>
           </div>
-          <label className="mt-4 block">
-            <span className="label">Endpoint URL</span>
-            <input id="url" name="url" className="input" type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://api.example.com/run" required />
-          </label>
+
+          {stepType === 'http' ? (
+            <>
+              <div className="mt-4 grid gap-4 sm:grid-cols-[160px_minmax(0,1fr)]">
+                <label>
+                  <span className="label">Method</span>
+                  <select id="method" name="method" className="input" value={method} onChange={(e) => setMethod(e.target.value)}>
+                    {['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((verb) => (
+                      <option key={verb} value={verb}>{verb}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span className="label">Endpoint URL</span>
+                  <input id="url" name="url" className="input" type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://api.example.com/run" required />
+                </label>
+              </div>
+            </>
+          ) : (
+            <label className="mt-4 block">
+              <span className="label">Step configuration (JSON)</span>
+              <textarea id="step_config" name="step_config" className="input font-mono" rows={4} value={stepConfigText} onChange={(e) => setStepConfigText(e.target.value)} />
+              <span className="mt-1 block text-xs text-slate-500">
+                {stepType === 'delay' && '{"delay_ms": 5000}'}
+                {stepType === 'condition' && '{"path": "status", "equals": "ok"} — evaluates the webhook payload.'}
+                {stepType === 'sql' && '{"sql": "SELECT ..."} — SELECT only, executor flag required.'}
+                {stepType === 'shell' && '{"command": "..."} — executor flag required.'}
+              </span>
+            </label>
+          )}
         </section>
 
         <section className="card p-5 sm:p-6">
@@ -334,7 +386,7 @@ export function TaskFormPage() {
           </div>
         </section>
 
-        <section className="card p-5 sm:p-6">
+        {stepType === 'http' && <section className="card p-5 sm:p-6">
           <div className="mb-5">
             <h3 className="section-title">Request secrets</h3>
             <p className="section-copy">Headers and body are encrypted at rest and never returned.</p>
@@ -376,7 +428,7 @@ export function TaskFormPage() {
               <input id="idempotency" name="idempotency" className="input" value={idempotencyKey} onChange={(e) => setIdempotencyKey(e.target.value)} placeholder="hello-1" />
             </label>
           )}
-        </section>
+        </section>}
 
         <div className="flex justify-end gap-2 pb-2">
           <button type="button" className="btn-secondary" onClick={() => navigate(editing && id ? `/tasks/${id}` : '/tasks')}>
@@ -402,6 +454,10 @@ export function TaskFormPage() {
             <div className="flex items-center justify-between gap-3">
               <span className="text-slate-500">Priority</span>
               <span className="font-medium capitalize text-slate-800">{priority}</span>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-slate-500">Step</span>
+              <span className="font-medium capitalize text-slate-800">{stepType}</span>
             </div>
             <div className="flex items-center gap-2 text-slate-500">
               <ClockIcon className="h-4 w-4 text-slate-400" />

@@ -1761,7 +1761,24 @@ A succeeded job is fanned out by `AfterTaskLoop`; the unique
 `(task_id, parent_job_id)` key makes the insert idempotent and
 `successors_enqueued` prevents repeated scanning.
 
-## 23. Web console
+## 23. Native step types
+
+Tasks and jobs carry `step_type` and `step_config` (JSON):
+
+| Step | Config | Execution |
+|---|---|---|
+| `http` | existing request fields | `HttpCaller` |
+| `delay` | `{"delay_ms": 5000}` | bounded sleep |
+| `condition` | `{"path": "status", "equals": "ok"}` | checks the webhook payload |
+| `sql` | `{"sql": "SELECT ..."}` | SELECT only; disabled by default |
+| `shell` | `{"command": "..."}` | `sh -c`; disabled by default |
+
+`StepRunner` dispatches after the claim. SQL/shell are gated by
+`EXECUTOR_ALLOW_SQL_STEPS` / `EXECUTOR_ALLOW_SHELL_STEPS` because they cross the
+HTTP/tenant boundary. The webhook payload is stored on the job and is not
+returned by the API.
+
+## 24. Web console
 
 The console is a small React SPA in `frontend/`. It is not a second server:
 the Java `all` mode serves the built files and the JSON API from the same

@@ -32,6 +32,8 @@ write**. If one side fails, they disagree forever. Chroner has one write.
 
 - **Trigger sources:** cron/one-shot, inbound HMAC-signed webhook, manual run, or
   after another task succeeds.
+- **Native steps:** `http`, `delay`, `condition`, read-only `sql`, and `shell`.
+  SQL and shell are disabled unless explicitly enabled on the executor.
 - **Schedules:** run now, once at a timestamp, or on a five-field cron
   expression in any IANA timezone.
 - **Priorities:** `critical`, `high`, `normal`, `low`, with an anti-starvation
@@ -308,6 +310,8 @@ The CLI reads `CHRONER_TOKEN`, `CHRONER_TASK_API`, and `CHRONER_JOB_API`.
 | `SECRETS_KEY` | required; base64 of 32 bytes | all except echo |
 | `JWT_SECRET` | required for APIs/login | task-api, job-api, CLI |
 | `AUTH_TOKEN_TTL_SECONDS` | `86400` | login |
+| `EXECUTOR_ALLOW_SQL_STEPS` | `false` | executor; enables read-only SELECT steps |
+| `EXECUTOR_ALLOW_SHELL_STEPS` | `false` | executor; enables shell steps |
 | `TASK_API_PORT` | `8080` | task-api / console |
 | `JOB_API_PORT` | `8081` | job-api |
 | `ECHO_PORT` | `8083` | echo |

@@ -36,6 +36,7 @@ public class WebhookService {
             throw new UnauthorizedException("invalid webhook signature");
         }
         Job job = task.newJob(Instant.now());
+        job.setPayload(new String(body, java.nio.charset.StandardCharsets.UTF_8));
         tasks.enqueueJob(task, job);
         return new WebhookResult(job.getId(), task.getId());
     }

@@ -21,6 +21,8 @@ public class Config {
     private final String workerId;
     private final String executorAllowCidrs;
     private final String webRoot;
+    private final boolean allowSqlSteps;
+    private final boolean allowShellSteps;
     private final long authTokenTtlSeconds;
     private final long reconcilerIntervalMs;
     private final int reconcilerBatch;
@@ -50,6 +52,8 @@ public class Config {
         workerId = env("WORKER_ID", defaultWorkerId());
         executorAllowCidrs = env("EXECUTOR_ALLOW_CIDRS", "");
         webRoot = env("WEB_ROOT", "frontend/dist");
+        allowSqlSteps = Boolean.parseBoolean(env("EXECUTOR_ALLOW_SQL_STEPS", "false"));
+        allowShellSteps = Boolean.parseBoolean(env("EXECUTOR_ALLOW_SHELL_STEPS", "false"));
         authTokenTtlSeconds = longEnv("AUTH_TOKEN_TTL_SECONDS", 86_400);
         reconcilerIntervalMs = longEnv("RECONCILER_INTERVAL_MS", 5_000);
         reconcilerBatch = intEnv("RECONCILER_BATCH", 1000);
@@ -180,6 +184,14 @@ public class Config {
 
     public long getAuthTokenTtlSeconds() {
         return authTokenTtlSeconds;
+    }
+
+    public boolean isAllowSqlSteps() {
+        return allowSqlSteps;
+    }
+
+    public boolean isAllowShellSteps() {
+        return allowShellSteps;
     }
 
     public long getReconcilerIntervalMs() {

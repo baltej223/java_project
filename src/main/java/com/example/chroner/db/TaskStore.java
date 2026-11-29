@@ -7,6 +7,7 @@ import com.example.chroner.domain.Priority;
 import com.example.chroner.domain.RequestSpec;
 import com.example.chroner.domain.RetryPolicy;
 import com.example.chroner.domain.Task;
+import com.example.chroner.domain.StepType;
 import com.example.chroner.domain.TaskStatus;
 import com.example.chroner.domain.TriggerType;
 
@@ -24,7 +25,8 @@ public class TaskStore {
     private static final String COLUMNS =
             "id, tenant_id, name, cron_expr, timezone, run_at, priority, method, url, secret, "
                     + "timeout_ms, max_attempts, backoff_ms, status, trigger_type, after_task_id, "
-                    + "next_run_at, idempotency_key, version, created_at, updated_at";
+                    + "step_type, step_config, next_run_at, idempotency_key, version, "
+                    + "created_at, updated_at";
 
     public interface JobPlanner {
         List<Job> plan(Task task);
@@ -71,7 +73,7 @@ public class TaskStore {
 
     private void insertTask(Connection connection, Task task) throws SQLException {
         String sql = "INSERT INTO tasks (" + COLUMNS + ") VALUES ("
-                + Sql.placeholders(21) + ")";
+                + Sql.placeholders(23) + ")";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setString(1, task.getId());
             ps.setString(2, task.getTenantId());
@@ -94,11 +96,13 @@ public class TaskStore {
             ps.setString(14, task.getStatus().getJsonName());
             ps.setString(15, task.getTriggerType().getJsonName());
             Sql.setString(ps, 16, Sql.emptyToNull(task.getAfterTaskId()));
-            Sql.setInstant(ps, 17, task.getNextRunAt());
-            Sql.setString(ps, 18, Sql.emptyToNull(task.getIdempotencyKey()));
-            ps.setInt(19, task.getVersion());
-            Sql.setInstant(ps, 20, task.getCreatedAt());
-            Sql.setInstant(ps, 21, task.getUpdatedAt());
+            ps.setString(17, task.getStepType().getJsonName());
+            Sql.setString(ps, 18, JsonText.write(task.getStepConfig()));
+            Sql.setInstant(ps, 19, task.getNextRunAt());
+            Sql.setString(ps, 20, Sql.emptyToNull(task.getIdempotencyKey()));
+            ps.setInt(21, task.getVersion());
+            Sql.setInstant(ps, 22, task.getCreatedAt());
+            Sql.setInstant(ps, 23, task.getUpdatedAt());
             ps.executeUpdate();
         }
     }
@@ -159,7 +163,7 @@ public class TaskStore {
         String sql = "UPDATE tasks SET name = ?, cron_expr = ?, timezone = ?, run_at = ?, "
                 + "priority = ?, method = ?, url = ?, secret = ?, timeout_ms = ?, "
                 + "max_attempts = ?, backoff_ms = ?, status = ?, trigger_type = ?, "
-                + "after_task_id = ?, next_run_at = ?, "
+                + "after_task_id = ?, step_type = ?, step_config = ?, next_run_at = ?, "
                 + "version = version + 1, updated_at = ? "
                 + "WHERE id = ? AND tenant_id = ? AND version = ?";
         try (Connection connection = database.getConnection();
@@ -183,11 +187,13 @@ public class TaskStore {
             ps.setString(12, task.getStatus().getJsonName());
             ps.setString(13, task.getTriggerType().getJsonName());
             Sql.setString(ps, 14, Sql.emptyToNull(task.getAfterTaskId()));
-            Sql.setInstant(ps, 15, task.getNextRunAt());
-            Sql.setInstant(ps, 16, task.getUpdatedAt());
-            ps.setString(17, task.getId());
-            ps.setString(18, task.getTenantId());
-            ps.setInt(19, task.getVersion());
+            ps.setString(15, task.getStepType().getJsonName());
+            Sql.setString(ps, 16, JsonText.write(task.getStepConfig()));
+            Sql.setInstant(ps, 17, task.getNextRunAt());
+            Sql.setInstant(ps, 18, task.getUpdatedAt());
+            ps.setString(19, task.getId());
+            ps.setString(20, task.getTenantId());
+            ps.setInt(21, task.getVersion());
             int rows = ps.executeUpdate();
             if (rows == 0) {
                 throw new DomainException("task changed concurrently, retry");
@@ -256,11 +262,12 @@ public class TaskStore {
         while (offset < jobs.size()) {
             int end = Math.min(offset + chunkSize, jobs.size());
             List<Job> chunk = jobs.subList(offset, end);
-            String values = Sql.placeholders(15);
+            String values = Sql.placeholders(18);
             StringBuilder sql = new StringBuilder(
                     "INSERT INTO jobs (id, tenant_id, task_id, parent_job_id, scheduled_at, "
                             + "priority, method, url, secret, timeout_ms, max_attempts, "
-                            + "backoff_ms, status, next_attempt_at, created_at) VALUES ");
+                            + "backoff_ms, status, step_type, step_config, payload, "
+                            + "next_attempt_at, created_at) VALUES ");
             for (int i = 0; i < chunk.size(); i++) {
                 if (i > 0) {
                     sql.append(',');
@@ -290,6 +297,9 @@ public class TaskStore {
                     ps.setInt(index++, job.getRetry().getMaxAttempts());
                     ps.setInt(index++, job.getRetry().getBackoffMs());
                     ps.setString(index++, job.getStatus().getJsonName());
+                    ps.setString(index++, job.getStepType().getJsonName());
+                    Sql.setString(ps, index++, JsonText.write(job.getStepConfig()));
+                    Sql.setString(ps, index++, Sql.emptyToNull(job.getPayload()));
                     Sql.setInstant(ps, index++, job.getNextAttemptAt());
                     Sql.setInstant(ps, index++, createdAt);
                 }
@@ -319,6 +329,8 @@ public class TaskStore {
         task.setStatus(TaskStatus.parse(rs.getString("status")));
         task.setTriggerType(TriggerType.parse(rs.getString("trigger_type")));
         task.setAfterTaskId(rs.getString("after_task_id"));
+        task.setStepType(StepType.parse(rs.getString("step_type")));
+        task.setStepConfig(JsonText.read(rs.getString("step_config")));
         task.setNextRunAt(Sql.instant(rs, "next_run_at"));
         task.setIdempotencyKey(rs.getString("idempotency_key"));
         task.setVersion(rs.getInt("version"));

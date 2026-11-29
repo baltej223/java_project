@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -29,6 +30,8 @@ public class Task {
     private TaskStatus status = TaskStatus.ACTIVE;
     private TriggerType triggerType = TriggerType.CRON;
     private String afterTaskId;
+    private StepType stepType = StepType.HTTP;
+    private Map<String, Object> stepConfig = new LinkedHashMap<>();
     private Instant nextRunAt;
 
     @JsonIgnore
@@ -85,6 +88,12 @@ public class Task {
             priority = Priority.NORMAL;
         }
 
+        if (stepType == null) {
+            stepType = StepType.HTTP;
+        }
+        if (stepConfig == null) {
+            stepConfig = new LinkedHashMap<>();
+        }
         if (request == null) {
             request = new RequestSpec();
         }
@@ -105,22 +114,29 @@ public class Task {
         }
 
         String url = request.getUrl() == null ? "" : request.getUrl();
-        if (url.length() > 2048) {
-            throw new DomainException("url must be an absolute http(s) URL");
-        }
-        try {
-            URI uri = new URI(url);
-            String scheme = uri.getScheme();
-            if (scheme == null
-                    || (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https"))
-                    || uri.getHost() == null) {
+        if (stepType == StepType.HTTP) {
+            if (url.length() > 2048) {
                 throw new DomainException("url must be an absolute http(s) URL");
             }
-        } catch (DomainException ex) {
-            throw ex;
-        } catch (Exception ex) {
-            throw new DomainException("url must be an absolute http(s) URL");
+            try {
+                URI uri = new URI(url);
+                String scheme = uri.getScheme();
+                if (scheme == null
+                        || (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https"))
+                        || uri.getHost() == null) {
+                    throw new DomainException("url must be an absolute http(s) URL");
+                }
+            } catch (DomainException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                throw new DomainException("url must be an absolute http(s) URL");
+            }
+        } else {
+            request.setUrl("");
+            request.setBody("");
+            request.setHeaders(new LinkedHashMap<>());
         }
+        validateStepConfig();
 
         if (timeoutMs == 0) {
             timeoutMs = 10_000;
@@ -143,6 +159,43 @@ public class Task {
         }
         if (retry.getBackoffMs() < 100 || retry.getBackoffMs() > 3_600_000) {
             throw new DomainException("retry.backoff_ms must be between 100 and 3600000");
+        }
+    }
+
+    private void validateStepConfig() {
+        switch (stepType) {
+            case DELAY:
+                if (!(stepConfig.get("delay_ms") instanceof Number)) {
+                    throw new DomainException("delay step requires delay_ms");
+                }
+                long delay = ((Number) stepConfig.get("delay_ms")).longValue();
+                if (delay < 0 || delay > 300_000) {
+                    throw new DomainException("delay_ms must be between 0 and 300000");
+                }
+                break;
+            case CONDITION:
+                if (!(stepConfig.get("path") instanceof String)
+                        || ((String) stepConfig.get("path")).isBlank()) {
+                    throw new DomainException("condition step requires path");
+                }
+                if (!stepConfig.containsKey("equals")) {
+                    throw new DomainException("condition step requires equals");
+                }
+                break;
+            case SQL:
+                if (!(stepConfig.get("sql") instanceof String)
+                        || ((String) stepConfig.get("sql")).isBlank()) {
+                    throw new DomainException("sql step requires sql");
+                }
+                break;
+            case SHELL:
+                if (!(stepConfig.get("command") instanceof String)
+                        || ((String) stepConfig.get("command")).isBlank()) {
+                    throw new DomainException("shell step requires command");
+                }
+                break;
+            default:
+                break;
         }
     }
 
@@ -184,6 +237,8 @@ public class Task {
         job.setScheduledAt(at);
         job.setPriority(priority);
         job.setRequest(request.copy());
+        job.setStepType(stepType);
+        job.setStepConfig(new LinkedHashMap<>(stepConfig));
         job.setTimeoutMs(timeoutMs);
         job.setRetry(retry.copy());
         job.setStatus(JobStatus.PENDING);
@@ -303,6 +358,22 @@ public class Task {
 
     public void setAfterTaskId(String afterTaskId) {
         this.afterTaskId = afterTaskId;
+    }
+
+    public StepType getStepType() {
+        return stepType;
+    }
+
+    public void setStepType(StepType stepType) {
+        this.stepType = stepType;
+    }
+
+    public Map<String, Object> getStepConfig() {
+        return stepConfig;
+    }
+
+    public void setStepConfig(Map<String, Object> stepConfig) {
+        this.stepConfig = stepConfig == null ? new LinkedHashMap<>() : stepConfig;
     }
 
     @JsonIgnore

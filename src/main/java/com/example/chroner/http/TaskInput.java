@@ -3,10 +3,13 @@ package com.example.chroner.http;
 import com.example.chroner.domain.Priority;
 import com.example.chroner.domain.RequestSpec;
 import com.example.chroner.domain.RetryPolicy;
+import com.example.chroner.domain.StepType;
 import com.example.chroner.domain.Task;
 import com.example.chroner.domain.TriggerType;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /** The JSON body of POST/PUT /tasks. */
 public class TaskInput {
@@ -21,6 +24,8 @@ public class TaskInput {
     private boolean preserveSecrets;
     private TriggerType triggerType = TriggerType.CRON;
     private String afterTaskId;
+    private StepType stepType = StepType.HTTP;
+    private Map<String, Object> stepConfig = new LinkedHashMap<>();
 
     public Task toTask() {
         Task task = new Task();
@@ -34,6 +39,8 @@ public class TaskInput {
         task.setRetry(retry);
         task.setTriggerType(triggerType);
         task.setAfterTaskId(afterTaskId);
+        task.setStepType(stepType);
+        task.setStepConfig(stepConfig);
         return task;
     }
 
@@ -119,6 +126,22 @@ public class TaskInput {
 
     public void setAfterTaskId(String afterTaskId) {
         this.afterTaskId = afterTaskId;
+    }
+
+    public StepType getStepType() {
+        return stepType;
+    }
+
+    public void setStepType(StepType stepType) {
+        this.stepType = stepType;
+    }
+
+    public Map<String, Object> getStepConfig() {
+        return stepConfig;
+    }
+
+    public void setStepConfig(Map<String, Object> stepConfig) {
+        this.stepConfig = stepConfig == null ? new LinkedHashMap<>() : stepConfig;
     }
 
     public void setRetry(RetryPolicy retry) {

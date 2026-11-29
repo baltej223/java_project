@@ -2,6 +2,7 @@ export type Priority = 'critical' | 'high' | 'normal' | 'low'
 export type TaskStatus = 'active' | 'paused' | 'deleted'
 export type JobStatus = 'pending' | 'running' | 'succeeded' | 'dead'
 export type TriggerType = 'cron' | 'webhook' | 'manual' | 'after_task'
+export type StepType = 'http' | 'delay' | 'condition' | 'sql' | 'shell'
 
 export interface TaskRequest {
   method: string
@@ -29,6 +30,8 @@ export interface Task {
   status: TaskStatus
   trigger_type: TriggerType
   after_task_id?: string
+  step_type: StepType
+  step_config: Record<string, unknown>
   next_run_at?: string
   version: number
   created_at: string
@@ -61,6 +64,8 @@ export interface CreateTaskInput {
   name: string
   trigger_type?: TriggerType
   after_task_id?: string
+  step_type?: StepType
+  step_config?: Record<string, unknown>
   preserve_secrets?: boolean
   cron?: string
   at?: string

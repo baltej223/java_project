@@ -204,6 +204,7 @@ export function TaskDetailPage() {
               <Info label="Retry">{task.retry.max_attempts} attempts</Info>
               <Info label="Backoff">{task.retry.backoff_ms} ms</Info>
               <Info label="Trigger">{task.trigger_type.replace('_', ' ')}</Info>
+              <Info label="Step">{task.step_type}</Info>
               <Info label="Next run">{formatDate(task.next_run_at)}</Info>
               {task.trigger_type === 'after_task' && (
                 <Info label="After task" wide>
@@ -225,6 +226,11 @@ export function TaskDetailPage() {
               <Info label="Created">{formatDate(task.created_at)}</Info>
               <Info label="Updated">{formatDate(task.updated_at)}</Info>
               <Info label="Version">v{task.version}</Info>
+              {task.step_type !== 'http' && (
+                <Info label="Step config" wide>
+                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-100 p-2 text-xs text-slate-600">{JSON.stringify(task.step_config, null, 2)}</pre>
+                </Info>
+              )}
             </div>
           </section>
 

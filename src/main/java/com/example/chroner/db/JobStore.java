@@ -7,6 +7,7 @@ import com.example.chroner.domain.NotFoundException;
 import com.example.chroner.domain.Priority;
 import com.example.chroner.domain.RequestSpec;
 import com.example.chroner.domain.RetryPolicy;
+import com.example.chroner.domain.StepType;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -23,7 +24,8 @@ public class JobStore {
             "id, tenant_id, task_id, parent_job_id, scheduled_at, priority, method, url, secret, "
                     + "timeout_ms, max_attempts, backoff_ms, status, successors_enqueued, attempt, "
                     + "next_attempt_at, worker_id, lease_expires_at, http_status, error, "
-                    + "response_body, created_at, started_at, finished_at";
+                    + "response_body, step_type, step_config, payload, "
+                    + "created_at, started_at, finished_at";
 
     private final Database database;
     private final SecretsCipher cipher;
@@ -317,6 +319,9 @@ public class JobStore {
         request.setUrl(rs.getString("url"));
         cipher.open(rs.getBytes("secret"), request);
         job.setRequest(request);
+        job.setStepType(StepType.parse(rs.getString("step_type")));
+        job.setStepConfig(JsonText.read(rs.getString("step_config")));
+        job.setPayload(rs.getString("payload"));
         job.setTimeoutMs(rs.getInt("timeout_ms"));
         job.setRetry(new RetryPolicy(rs.getInt("max_attempts"), rs.getInt("backoff_ms")));
         job.setStatus(JobStatus.parse(rs.getString("status")));
