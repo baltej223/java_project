@@ -137,6 +137,22 @@ Useful demo endpoints:
 | `/fail` | always 500, useful for the DLQ |
 | `/slow?ms=3000` | waits, then returns 200 |
 
+## Native GUI
+
+A small Swing client is included for desktop use. Start the backend first, then
+launch the GUI:
+
+```bash
+java -jar target/chroner-1.0.jar all
+java -jar target/chroner-1.0.jar gui
+```
+
+It connects to `http://localhost:8080` by default. Override it with
+`CHRONER_API`, then sign in with the same tenant credentials.
+
+The GUI supports tasks, create, manual run, pause/resume/delete, run history,
+and DLQ retry. It is Java-only and uses the same REST API as the web console.
+
 ## Web console
 
 | Page | What it does |

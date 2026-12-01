@@ -100,7 +100,9 @@ Demo login: tenant `acme`, username `admin`, password `admin123`.
 The seed lives in `deploy/mysql/schema.sql`.
 
 The app also runs one role at a time: `task-api`, `job-api`, `scheduler`,
-`executor`, `reconciler`, `archiver`, `echo`.
+`executor`, `reconciler`, `after-task`, `archiver`, `echo`. The `gui` mode opens
+the Swing client and expects the backend on `http://localhost:8080` (or
+`CHRONER_API`).
 
 MySQL integration test:
 
@@ -129,6 +131,7 @@ src/main/java/com/example/chroner/
     security/      Jwt (HS256 sign/verify)
     call/          HttpCaller, SsrfGuard, Cidr
     cli/           Cli
+  gui/           Swing desktop client
 src/test/java/com/example/chroner/...
 frontend/          React + TypeScript + Tailwind + React Router
   src/pages/       login, overview, tasks, create/edit, detail, DLQ

@@ -1778,7 +1778,14 @@ Tasks and jobs carry `step_type` and `step_config` (JSON):
 HTTP/tenant boundary. The webhook payload is stored on the job and is not
 returned by the API.
 
-## 24. Web console
+## 24. Native GUI
+
+`gui/Gui.java` is a small Swing client. It is deliberately separate from the
+server: it uses the same JSON API and JWT login. It provides task listing,
+create, manual run, pause/resume/delete, run history, and DLQ retry.
+`CHRONER_API` overrides the default `http://localhost:8080` base URL.
+
+## 25. Web console
 
 The console is a small React SPA in `frontend/`. It is not a second server:
 the Java `all` mode serves the built files and the JSON API from the same

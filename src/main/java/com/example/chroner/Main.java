@@ -9,6 +9,7 @@ import com.example.chroner.db.JobStore;
 import com.example.chroner.db.SecretsCipher;
 import com.example.chroner.db.TaskStore;
 import com.example.chroner.db.UserStore;
+import com.example.chroner.gui.Gui;
 import com.example.chroner.http.AuthApi;
 import com.example.chroner.http.EchoApi;
 import com.example.chroner.http.JobApi;
@@ -56,6 +57,10 @@ public final class Main {
                 String[] rest = new String[Math.max(0, args.length - 1)];
                 System.arraycopy(args, 1, rest, 0, rest.length);
                 Cli.run(rest);
+                return;
+            }
+            if ("gui".equals(mode)) {
+                Gui.launch();
                 return;
             }
             run(mode);
