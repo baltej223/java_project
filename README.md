@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> ·
+  <a href="#run-it">Quick start</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#trigger-model">Triggers</a> ·
   <a href="#step-model">Steps</a> ·
@@ -98,14 +98,32 @@ all · task-api · job-api · scheduler · executor · reconciler
 after-task · archiver · echo · gui · cli
 ```
 
-## Quick start
+## Run it
 
-Requirements: Docker with Compose v2. Java 17 and Maven are only needed for the
-CLI or the native desktop client.
+There are two supported ways to use Chroner:
+
+| Option | Best for | Runs where |
+|---|---|---|
+| **A. Docker + browser** | quickest full stack | MySQL, API, React console in Docker |
+| **B. Docker backend + native GUI** | desktop use | backend in Docker, Swing window on the host |
+
+The native GUI is a desktop client. Do **not** try to run `gui` inside the app
+container; it needs a display and connects to the API over HTTP.
+
+### Option A — Docker + web console
+
+Requirements: Docker with Compose v2.
 
 ```bash
 cp .env.example .env
 docker compose up -d --build
+```
+
+Check the stack:
+
+```bash
+docker compose ps
+docker compose logs -f app echo
 ```
 
 Open **http://localhost:8080** and sign in:
@@ -116,19 +134,84 @@ Username: admin
 Password: admin123
 ```
 
+What is exposed:
+
+| Service | Address |
+|---|---|
+| React console + task/job API | `http://localhost:8080` |
+| Separate job API | `http://localhost:8081` |
+| Echo demo target | `http://localhost:8083` |
+| MySQL | `localhost:3306` |
+
 The demo user is seeded by `deploy/mysql/schema.sql`. Change the password before
 sharing a deployment.
 
-### Native desktop client
+Stop without losing data:
+
+```bash
+docker compose down
+```
+
+Stop and wipe the database:
+
+```bash
+docker compose down -v
+```
+
+### Option B — Native Swing GUI
+
+Requirements: the Docker backend from Option A, plus Java 17 and Maven on the
+host.
+
+1. Start the backend:
+
+```bash
+cp .env.example .env        # first time only
+docker compose up -d --build
+```
+
+2. Build and open the desktop client:
 
 ```bash
 mvn package
 java -jar target/chroner-1.0.jar gui
 ```
 
-The client defaults to `http://localhost:8080`; override it with
-`CHRONER_API`. It supports login, task creation, manual run, pause/resume/delete,
-run history, and DLQ retry.
+The GUI defaults to `http://localhost:8080`. Point it at another API with:
+
+```bash
+CHRONER_API=http://localhost:8080 java -jar target/chroner-1.0.jar gui
+```
+
+The login window is pre-filled with:
+
+```text
+Tenant:   acme
+Username: admin
+Password: admin123
+```
+
+The GUI supports task listing, create, manual run, pause/resume/delete, run
+history, DLQ retry, and logout.
+
+If the window does not appear on Linux, check that a desktop display is
+available and launch explicitly:
+
+```bash
+DISPLAY=:0 java -jar target/chroner-1.0.jar gui
+```
+
+### Local backend instead of Docker
+
+For a fully local backend, start a MySQL instance with
+`deploy/mysql/schema.sql`, export `MYSQL_URL`, `MYSQL_USER`, `MYSQL_PASSWORD`,
+`SECRETS_KEY`, and `JWT_SECRET`, then run:
+
+```bash
+java -jar target/chroner-1.0.jar all
+```
+
+The GUI can connect to that local API in the same way.
 
 ### CLI
 
