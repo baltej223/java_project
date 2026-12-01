@@ -1,96 +1,110 @@
-# Chroner
+<p align="center">
+  <img src="docs/chroner-logo.svg" width="96" alt="Chroner logo" />
+</p>
 
-**Chroner is a multi-tenant cron and HTTP job scheduler.** Tell it to call an
-endpoint now, at a date, or on a cron expression. It adds priorities, retries,
-leases, a dead letter queue, and a queryable history of every run.
+<h1 align="center">Chroner</h1>
 
-The defining choice is simple: **there is no message broker.** The queue is a
-MySQL table. A job is written before it can run, so the database and a queue
-can never disagree.
+<p align="center">
+  <strong>Scheduled work, without the guesswork.</strong><br />
+  A multi-tenant cron and HTTP job scheduler with durable MySQL jobs, retries,
+  a dead letter queue, run history, a web console, and a native desktop client.
+</p>
+
+<p align="center">
+  <img alt="Java 17" src="https://img.shields.io/badge/Java-17-ED8B00?logo=openjdk&logoColor=white" />
+  <img alt="MySQL 8" src="https://img.shields.io/badge/MySQL-8.4-4479A1?logo=mysql&logoColor=white" />
+  <img alt="React 18" src="https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black" />
+  <img alt="Docker Compose" src="https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white" />
+  <img alt="No broker" src="https://img.shields.io/badge/queue-MySQL%20table-6366F1" />
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#trigger-model">Triggers</a> ·
+  <a href="#step-model">Steps</a> ·
+  <a href="#api-at-a-glance">API</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#testing">Testing</a>
+</p>
+
+---
+
+## Why Chroner
+
+Most schedulers are either a cron daemon with no durability or a broker that
+needs a second system to keep state. Chroner takes a third path:
+
+> **The `jobs` table is the queue.** Saving a job is one MySQL write. There is
+> no Kafka, RabbitMQ, or Redis to disagree with the database.
+
+Executors claim rows with `FOR UPDATE SKIP LOCKED`, commit before making an HTTP
+call, and save the result under a fencing guard. A dead executor cannot corrupt
+a job that was reclaimed by another worker.
 
 ```text
-Tenant -> task (configuration) -> jobs (queue) -> executor -> HTTP endpoint
-                                      |
-                                      +-> retries -> DLQ
-                                      +-> history
+          trigger
+             │
+             ▼
+   tasks ──► jobs ──► executor ──► step
+                        │
+                        ├──► retry with backoff
+                        └──► dead letter queue
 ```
 
-## Why no broker?
+## Feature highlights
 
-Saving a job in a database and publishing it to Kafka or RabbitMQ is a **dual
-write**. If one side fails, they disagree forever. Chroner has one write.
-
-- **Claim with `FOR UPDATE SKIP LOCKED`.** Executors take different rows and
-  never wait for each other.
-- **The lease is a column.** No Redis lock can disagree with the job row.
-- **`attempt` is a fencing token.** Every claim increments it, and every result
-  write checks it, so a late executor cannot overwrite a newer owner.
-- **Nothing is dropped.** A failed call ends in `pending` (retry) or `dead`
-  (DLQ), never in a silent loss.
-
-## Features
-
-- **Trigger sources:** cron/one-shot, inbound HMAC-signed webhook, manual run, or
-  after another task succeeds.
-- **Native steps:** `http`, `delay`, `condition`, read-only `sql`, and `shell`.
-  SQL and shell are disabled unless explicitly enabled on the executor.
-- **Schedules:** run now, once at a timestamp, or on a five-field cron
-  expression in any IANA timezone.
-- **Priorities:** `critical`, `high`, `normal`, `low`, with an anti-starvation
-  lane so low-priority work still runs.
-- **Retries:** exponential backoff (`backoff_ms * 2^(attempt-1)`, capped at one
-  hour) and a DLQ with manual retry.
-- **Durable queue:** MySQL `jobs` table, claimed with `SKIP LOCKED`.
-- **Leases and fencing:** a dead executor is recovered by the reconciler; late
-  writes affect zero rows.
-- **History:** finished jobs move to `job_history`; the hot row is deleted only
-  after history is written.
-- **Multi-tenant:** the tenant comes from the JWT `sub` claim.
-- **Login:** seeded users in MySQL, PBKDF2-HMAC-SHA256 password hashes, and the
-  same HS256 JWT used by the CLI.
-- **Secret handling:** request headers and body are AES-256-GCM at rest and are
-  never returned by the API, logged, or archived.
-- **Idempotent task creation:** `(tenant_id, Idempotency-Key)` is unique.
-- **Edit safety:** a job copies its task's request at plan time; editing a task
-  never changes a job that already exists.
-- **SSRF guard:** only public addresses, only ports 80/443, no proxy, no
-  redirects.
-- **Web console:** React + TypeScript + Tailwind + React Router, served by the
-  Java process, with a run timeline showing each execution, attempt, output,
-  and error.
+| Area | What you get |
+|---|---|
+| **Durability** | Jobs are persisted before execution; history is written before the hot row is deleted |
+| **Triggers** | Cron/one-shot, signed webhook, manual run, after-task chaining |
+| **Native steps** | HTTP, delay, condition, read-only SQL, and shell (SQL/shell gated) |
+| **Retries** | Exponential backoff, per-attempt timeout, DLQ with manual retry |
+| **Priorities** | Critical / high / normal / low with an anti-starvation lane |
+| **Multi-tenancy** | Tenant comes from the JWT `sub`; claim batches are shared fairly |
+| **Security** | AES-256-GCM secrets, PBKDF2 users, SSRF guard, no secret output |
+| **Interfaces** | REST API, CLI, React console, and a Java Swing desktop client |
+| **Observability** | Run timeline with attempt, HTTP status, output, error, and retry |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  UI[React console] --> API[Java HttpServer :8080]
+  WEB[React console] --> API[JDK HttpServer :8080]
+  GUI[Swing client] --> API
   CLI[CLI] --> API
-  CLI --> JOBAPI[Job API :8081]
 
   API --> DB[(MySQL)]
-  JOBAPI --> DB
-
   SCHED[Scheduler] --> DB
   EXEC[Executors] --> DB
-  EXEC --> TARGET[Tenant HTTP endpoints]
   REC[Reconciler] --> DB
+  AFTER[After-task loop] --> DB
   ARCH[Archiver] --> DB
+
+  EXEC --> RUNNER[Step runner]
+  RUNNER --> HTTP[HTTP endpoint]
+  RUNNER --> DELAY[Delay]
+  RUNNER --> COND[Condition]
+  RUNNER --> SQL[SQL · gated]
+  RUNNER --> SHELL[Shell · gated]
+
   ARCH --> HIST[(job_history)]
 ```
 
-One JVM can run every role (`all`), or one role at a time (`scheduler`,
-`executor`, `reconciler`, `after-task`, `archiver`, `task-api`, `job-api`, `echo`). The JSON
-API and the React console share port `8080`, so there is no CORS and no Node
-process in production.
+One JVM can run every role (`all`), or one role at a time:
+
+```text
+all · task-api · job-api · scheduler · executor · reconciler
+after-task · archiver · echo · gui · cli
+```
 
 ## Quick start
 
-Requirements: Docker with Compose v2, and Java 17 + Maven for the CLI or local
-runs.
+Requirements: Docker with Compose v2. Java 17 and Maven are only needed for the
+CLI or the native desktop client.
 
 ```bash
 cp .env.example .env
-
 docker compose up -d --build
 ```
 
@@ -105,125 +119,126 @@ Password: admin123
 The demo user is seeded by `deploy/mysql/schema.sql`. Change the password before
 sharing a deployment.
 
-The CLI is optional:
+### Native desktop client
 
 ```bash
 mvn package
-export JWT_SECRET=dev-only-jwt-secret-change-me
-export CHRONER_TOKEN=$(java -jar target/chroner-1.0.jar cli token acme)
+java -jar target/chroner-1.0.jar gui
 ```
 
-Create a task:
+The client defaults to `http://localhost:8080`; override it with
+`CHRONER_API`. It supports login, task creation, manual run, pause/resume/delete,
+run history, and DLQ retry.
+
+### CLI
 
 ```bash
+export JWT_SECRET=dev-only-jwt-secret-change-me
+export CHRONER_TOKEN=$(java -jar target/chroner-1.0.jar cli token acme)
+
 java -jar target/chroner-1.0.jar cli task create \
-  -name hello \
-  -url http://echo/hello \
-  -priority critical
+  -name hello -url http://echo/hello -priority critical
 
 java -jar target/chroner-1.0.jar cli task list
 java -jar target/chroner-1.0.jar cli job dlq
 ```
 
-The demo `echo` service is available from the app at `http://echo/...` and on
-the host at `http://localhost:8083`.
+### Demo endpoint
 
-Useful demo endpoints:
+The Compose stack includes an echo target:
 
 | Path | Behaviour |
 |---|---|
 | `/hello` | 200 `ok` |
 | `/flaky` | 503 on attempt 1, 200 on attempt 2 |
-| `/fail` | always 500, useful for the DLQ |
+| `/fail` | always 500; useful for the DLQ |
 | `/slow?ms=3000` | waits, then returns 200 |
 
-## Native GUI
+From inside the Compose network use `http://echo/...`; from the host use
+`http://localhost:8083/...`.
 
-A small Swing client is included for desktop use. Start the backend first, then
-launch the GUI:
+## Trigger model
+
+A task has a `trigger_type`:
+
+| Trigger | Starts when | Entry point |
+|---|---|---|
+| `cron` | now, once, or a five-field cron expression | scheduler |
+| `webhook` | a signed inbound request arrives | `POST /hooks/{id}` |
+| `manual` | someone asks for a run | `POST /tasks/{id}/run` |
+| `after_task` | its parent job succeeds | after-task loop |
+
+### Signed webhooks
+
+1. Create a task with `"trigger_type": "webhook"`.
+2. Read `GET /tasks/{id}/webhook`.
+3. Sign the **raw body** with HMAC-SHA256.
+4. Send `X-Chroner-Signature: sha256=<hex>`.
 
 ```bash
-java -jar target/chroner-1.0.jar all
-java -jar target/chroner-1.0.jar gui
+BODY='{"event":"push"}'
+SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$SECRET" -hex | sed 's/^.* //')
+curl -X POST http://localhost:8080/hooks/TASK_ID \
+  -H "X-Chroner-Signature: sha256=$SIG" \
+  -H 'Content-Type: application/json' \
+  -d "$BODY"
 ```
 
-It connects to `http://localhost:8080` by default. Override it with
-`CHRONER_API`, then sign in with the same tenant credentials.
+The webhook secret is derived from `SECRETS_KEY`; it is not stored separately.
+The endpoint returns `202` with the new job id.
 
-The GUI supports tasks, create, manual run, pause/resume/delete, run history,
-and DLQ retry. It is Java-only and uses the same REST API as the web console.
+`after_task` is linear chaining. The unique `(task_id, parent_job_id)` key makes
+fan-out idempotent, and `successors_enqueued` prevents repeated scans.
 
-## Web console
+## Step model
 
-| Page | What it does |
+| Step | Config | Execution |
+|---|---|---|
+| `http` | the normal `request` object | calls the endpoint |
+| `delay` | `{"delay_ms": 5000}` | bounded sleep |
+| `condition` | `{"path": "status", "equals": "ok"}` | checks the webhook payload |
+| `sql` | `{"sql": "SELECT ..."}` | read-only query; disabled by default |
+| `shell` | `{"command": "..."}` | `sh -c`; disabled by default |
+
+SQL and shell are **trusted-deployment features**, not tenant-isolated sandboxes.
+Enable them explicitly:
+
+```env
+EXECUTOR_ALLOW_SQL_STEPS=true
+EXECUTOR_ALLOW_SHELL_STEPS=true
+```
+
+## API at a glance
+
+All routes except `GET /healthz`, `POST /auth/login`, and signed webhook routes
+require `Authorization: Bearer <HS256 JWT>`. The tenant is the JWT `sub` claim.
+
+| Method and path | Purpose |
 |---|---|
-| `/login` | tenant, username, password |
-| `/` | task and DLQ counts, recent tasks |
-| `/tasks` | list, edit, pause, resume, delete |
-| `/tasks/new` | create now / at / cron, priority, timeout, retry, headers, body |
-| `/tasks/:id/edit` | edit configuration; preserve or replace encrypted secrets |
-| `/tasks/:id` | run timeline with attempt, output, error, and retry for dead jobs |
-| `/dlq` | dead jobs and manual retry |
-
-The browser stores the JWT in `localStorage`. Protected pages redirect to
-`/login` when the token is missing or expired. The API uses the same token.
-
-Editing never exposes stored headers or body. The edit form keeps them unless
-you uncheck **Keep the existing encrypted headers and body**.
-
-## API
-
-All routes except `GET /healthz` and `POST /auth/login` require:
-
-```http
-Authorization: Bearer <HS256 JWT>
-```
-
-The tenant is the token's `sub` claim.
-
-### Login
-
-```http
-POST /auth/login
-Content-Type: application/json
-
-{"tenant": "acme", "username": "admin", "password": "admin123"}
-```
-
-Response:
-
-```json
-{
-  "token": "eyJ...",
-  "tenant_id": "acme",
-  "username": "admin",
-  "expires_at": "2026-11-20T06:48:25Z"
-}
-```
-
-Wrong credentials return `401` with a generic message.
-
-### Tasks
-
-| Method and path | Description |
-|---|---|
-| `POST /tasks` | create; optional `Idempotency-Key` header |
-| `GET /tasks` | list up to 500 tasks |
-| `GET /tasks/{id}` | one task |
-| `PUT /tasks/{id}` | full replace; optional `preserve_secrets` |
-| `POST /tasks/{id}/run` | manual run now |
-| `POST /tasks/{id}/pause` | stop planning new jobs |
-| `POST /tasks/{id}/resume` | resume; cron restarts from now |
+| `POST /auth/login` | exchange tenant credentials for a JWT |
+| `POST /tasks` | create; optional `Idempotency-Key` |
+| `GET /tasks` · `GET /tasks/{id}` | list / detail |
+| `PUT /tasks/{id}` | replace; supports `preserve_secrets` |
+| `POST /tasks/{id}/run` | manual run |
+| `POST /tasks/{id}/pause` · `resume` | toggle scheduling |
 | `DELETE /tasks/{id}` | soft delete |
+| `GET /tasks/{id}/webhook` | webhook URL + derived secret |
+| `GET /tasks/{id}/jobs?limit=n` | merged run history |
+| `POST /hooks/{id}` | signed public webhook |
+| `GET /jobs/{id}` | job status |
+| `POST /jobs/{id}/retry` | retry a dead job |
+| `GET /dlq` | dead letter queue |
 
-Example:
+Minimal HTTP task:
 
 ```json
 {
   "name": "daily-report",
+  "trigger_type": "cron",
   "cron": "0 9 * * *",
   "timezone": "Europe/Madrid",
   "priority": "high",
+  "step_type": "http",
   "request": {
     "method": "POST",
     "url": "https://api.example.com/run",
@@ -235,151 +250,76 @@ Example:
 }
 ```
 
-Use `"at": "2026-12-01T09:00:00Z"` for a one-shot task, or omit both `cron`
-and `at` to run now.
-
-To edit without touching stored secrets:
+A delay step:
 
 ```json
 {
-  "name": "daily-report",
-  "timezone": "Europe/Madrid",
-  "priority": "critical",
-  "request": {"method": "POST", "url": "https://api.example.com/run"},
+  "name": "cool-down",
+  "trigger_type": "cron",
+  "step_type": "delay",
+  "step_config": {"delay_ms": 5000},
   "timeout_ms": 10000,
-  "retry": {"max_attempts": 3, "backoff_ms": 1000},
-  "preserve_secrets": true
+  "retry": {"max_attempts": 1, "backoff_ms": 500}
 }
 ```
 
-### Webhook
+An after-task child:
 
-A webhook task returns its URL and derived secret from
-`GET /tasks/{id}/webhook`. The secret is derived from `SECRETS_KEY`; it is not
-stored separately.
-
-```bash
-BODY='{"event":"push"}'
-SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$SECRET" -hex | sed 's/^.* //')
-curl -X POST http://localhost:8080/hooks/TASK_ID \
-  -H "X-Chroner-Signature: sha256=$SIG" \
-  -H 'Content-Type: application/json' -d "$BODY"
+```json
+{
+  "name": "notify",
+  "trigger_type": "after_task",
+  "after_task_id": "PARENT_TASK_ID",
+  "step_type": "http",
+  "request": {"method": "POST", "url": "https://api.example.com/notify"},
+  "timeout_ms": 10000,
+  "retry": {"max_attempts": 3, "backoff_ms": 1000}
+}
 ```
 
-### Jobs and DLQ
+Editing with `preserve_secrets: true` keeps stored headers/body when the
+incoming request has neither. Existing jobs are never changed.
 
-| Method and path | Description |
-|---|---|
-| `GET /jobs/{id}` | job status, hot or archived |
-| `POST /jobs/{id}/retry` | return a dead job to pending with one more attempt |
-| `GET /tasks/{id}/jobs?limit=n` | merged hot + archived history |
-| `GET /dlq` | up to 500 dead jobs |
-| `POST /hooks/{id}` | public webhook; requires `X-Chroner-Signature` |
-| `GET /tasks/{id}/webhook` | webhook URL and derived secret |
-| `GET /healthz` | health check, no auth |
-
-`limit` defaults to 50; values ≤ 0 or > 500 become 50.
-
-## CLI
-
-```text
-chroner token <tenant>
-
-chroner task create [flags]
-chroner task update <id> [flags]
-chroner task list
-chroner task get|pause|resume|delete <id>
-
-chroner job get <id>
-chroner job history <task-id> [-limit n]
-chroner job dlq
-chroner job retry <id>
-```
-
-Create/update flags:
-
-```text
--name <name>                 required
--url <url>                   required
--method <method>             default POST
--body <json>
--header "Name: value"        repeatable
--cron "<expr>"               optional
--at <RFC3339>                optional
--tz <zone>                   default UTC
--priority <p>                default normal
--timeout-ms <n>              default 10000
--max-attempts <n>            default 3
--backoff-ms <n>              default 1000
--idempotency-key <key>
-```
-
-The CLI reads `CHRONER_TOKEN`, `CHRONER_TASK_API`, and `CHRONER_JOB_API`.
+The full API, state machine, SQL, and design decisions are in
+[`impl.md`](impl.md).
 
 ## Configuration
 
-| Variable | Default | Used by |
+Core variables:
+
+| Variable | Default | Purpose |
 |---|---|---|
-| `MYSQL_URL` | `jdbc:mysql://localhost:3306/chroner?...` | all database roles |
-| `MYSQL_USER` | `chroner` | database |
-| `MYSQL_PASSWORD` | `chroner-dev-only` | database |
-| `SECRETS_KEY` | required; base64 of 32 bytes | all except echo |
-| `JWT_SECRET` | required for APIs/login | task-api, job-api, CLI |
-| `AUTH_TOKEN_TTL_SECONDS` | `86400` | login |
-| `EXECUTOR_ALLOW_SQL_STEPS` | `false` | executor; enables read-only SELECT steps |
-| `EXECUTOR_ALLOW_SHELL_STEPS` | `false` | executor; enables shell steps |
-| `TASK_API_PORT` | `8080` | task-api / console |
-| `JOB_API_PORT` | `8081` | job-api |
-| `ECHO_PORT` | `8083` | echo |
-| `WEB_ROOT` | `frontend/dist` | console |
-| `SCHEDULER_INTERVAL_MS` | `5000` | scheduler |
-| `SCHEDULER_LOOKAHEAD_MS` | `30000` | scheduler |
-| `SCHEDULER_BATCH` | `500` | scheduler |
-| `EXECUTOR_WORKERS` | `64` | executor |
-| `EXECUTOR_POLL_MS` | `500` | executor |
-| `WORKER_ID` | hostname + pid | executor |
-| `EXECUTOR_ALLOW_CIDRS` | empty | executor, **dev only** |
-| `RECONCILER_INTERVAL_MS` | `5000` | reconciler |
-| `RECONCILER_BATCH` | `1000` | reconciler |
-| `ARCHIVER_INTERVAL_MS` | `10000` | archiver |
-| `ARCHIVER_BATCH` | `500` | archiver |
-| `ARCHIVE_SUCCEEDED_AFTER_MINUTES` | `60` | archiver |
-| `ARCHIVE_DEAD_AFTER_HOURS` | `336` | archiver |
-| `HISTORY_TTL_DAYS` | `30` | archiver |
+| `MYSQL_URL` | `jdbc:mysql://localhost:3306/chroner?...` | MySQL connection |
+| `MYSQL_USER` · `MYSQL_PASSWORD` | `chroner` · `chroner-dev-only` | database credentials |
+| `SECRETS_KEY` | required; base64 32 bytes | AES-GCM, webhook derivation |
+| `JWT_SECRET` | required | HS256 API/login tokens |
+| `AUTH_TOKEN_TTL_SECONDS` | `86400` | login lifetime |
+| `TASK_API_PORT` · `JOB_API_PORT` | `8080` · `8081` | APIs |
+| `WEB_ROOT` | `frontend/dist` | React build |
+| `EXECUTOR_WORKERS` · `EXECUTOR_POLL_MS` | `64` · `500` | executor capacity |
+| `EXECUTOR_ALLOW_CIDRS` | empty | SSRF dev allowlist |
+| `EXECUTOR_ALLOW_SQL_STEPS` | `false` | SQL step gate |
+| `EXECUTOR_ALLOW_SHELL_STEPS` | `false` | shell step gate |
+| `CHRONER_API` | `http://localhost:8080` | Swing client base URL |
 
-`docker compose` reads secrets from `.env`. For local runs, export them in your
-shell.
+<details>
+<summary><strong>Full scheduler, executor, and archiver settings</strong></summary>
 
-## Local development
+| Variable | Default |
+|---|---|
+| `SCHEDULER_INTERVAL_MS` | `5000` |
+| `SCHEDULER_LOOKAHEAD_MS` | `30000` |
+| `SCHEDULER_BATCH` | `500` |
+| `RECONCILER_INTERVAL_MS` | `5000` |
+| `RECONCILER_BATCH` | `1000` |
+| `ARCHIVER_INTERVAL_MS` | `10000` |
+| `ARCHIVER_BATCH` | `500` |
+| `ARCHIVE_SUCCEEDED_AFTER_MINUTES` | `60` |
+| `ARCHIVE_DEAD_AFTER_HOURS` | `336` |
+| `HISTORY_TTL_DAYS` | `30` |
+| `ECHO_PORT` | `8083` (`80` in Compose) |
 
-Backend:
-
-```bash
-mvn test
-mvn package
-java -jar target/chroner-1.0.jar all
-```
-
-Frontend:
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Vite runs on `http://localhost:5173` and proxies `/tasks`, `/jobs`, `/dlq`,
-`/auth`, and `/healthz` to `http://localhost:8080`.
-
-Production-style local run:
-
-```bash
-cd frontend && npm run build && cd ..
-WEB_ROOT=frontend/dist java -jar target/chroner-1.0.jar all
-```
-
-The Dockerfile builds the React bundle in a Node stage and the JAR in a Maven
-stage, then copies both into a JRE image.
+</details>
 
 ## Testing
 
@@ -387,11 +327,11 @@ stage, then copies both into a JRE image.
 mvn test
 ```
 
-Unit tests need no database. They cover task validation, cron/timezone/DST,
-retry state transitions, backoff, fair tenant picking, JWT, SSRF, AES-GCM, and
-password hashing.
+Unit tests need no database. They cover task validation, trigger/step config,
+cron and timezone/DST handling, retry state, backoff, fair tenant picking, JWT,
+webhook HMAC, SSRF ranges, AES-GCM, password hashing, and step dispatch.
 
-The MySQL integration test is skipped by default:
+MySQL integration tests:
 
 ```bash
 RUN_DB_TESTS=1 \
@@ -401,9 +341,11 @@ SECRETS_KEY='ZGV2LW9ubHktc2VjcmV0cy1rZXktMzItYnl0ZXMhISE=' \
 mvn test
 ```
 
-It covers idempotent creation, claim/fencing/archive, disjoint concurrent
-claims, lease expiry, and secret preservation during edits. The frontend is
-checked with:
+They cover idempotent creation, claim/fencing/archive, concurrent claims, lease
+expiry, secret preservation during edits, manual runs, signed webhooks, and
+after-task fan-out.
+
+Frontend:
 
 ```bash
 cd frontend
@@ -413,73 +355,42 @@ npm run build
 ## Project layout
 
 ```text
-pom.xml                          Maven build
-Dockerfile                       Node + Maven + JRE stages
-docker-compose.yml               MySQL, app, echo
-deploy/mysql/schema.sql          tables, indexes, demo login
+pom.xml
+Dockerfile
+docker-compose.yml
+deploy/mysql/schema.sql          tables, indexes, demo user
 src/main/java/com/example/chroner/
-  Main.java                      modes, wiring, shutdown
-  config/Config.java             environment variables
-  domain/                        task, job, priorities, cron, backoff, fair pick
-  db/                            JDBC stores, AES-GCM, users, history
-  services/                      task/job/auth services, four loops, password hashing
-  security/Jwt.java              HS256
-  http/                          Json, Router, TaskApi, JobApi, AuthApi, WebUi
-  call/                          HTTP caller, SSRF guard, CIDR
-  cli/                           CLI client
+  Main.java                      modes and wiring
+  config/Config.java             environment configuration
+  domain/                        tasks, jobs, triggers, steps, cron, backoff
+  db/                            JDBC stores, users, AES-GCM, history
+  services/                      task/job/auth/webhook services, step runner, loops
+  security/                      JWT, webhook HMAC
+  http/                          JSON API, router, static web UI
+  cli/                           terminal client
+  gui/                           Swing desktop client
 src/test/java/com/example/chroner/
 frontend/
   src/pages/                     login, overview, tasks, create/edit, detail, DLQ
-  src/components/                layout, badges
-  src/api.ts                     fetch client and session
-  src/types.ts                   API types
+  src/components/                shell, timeline, badges, icons
 ```
 
-## Design notes
+## Guarantees and limits
 
-### The job lifecycle
-
-1. The scheduler finds active tasks due within the next 30 seconds and, in one
-   transaction, inserts pending jobs and advances `next_run_at`.
-2. An executor claims due jobs with `FOR UPDATE SKIP LOCKED`, increments
-   `attempt`, sets its `worker_id` and lease, and **commits before the HTTP
-   call**.
-3. Each job waits on its own in-memory timer, then calls the endpoint with
-   `Idempotency-Key`, `X-Scheduled-At`, and `X-Attempt`.
-4. The result is saved only if `id + status = 'running' + worker_id + attempt`
-   still matches. A 2xx becomes `succeeded`; anything else becomes `pending`
-   with backoff or `dead` after the last attempt.
-5. If the executor dies, the reconciler returns the expired lease to
-   `pending`, or to `dead` when attempts are exhausted.
-6. After the retention window, the archiver writes to `job_history` first and
-   then deletes the hot row.
-
-### Guarantees
-
-- **An accepted task is not lost.** The API responds only after the commit.
-- **At-least-once delivery.** A timeout may still have reached the endpoint;
-  the stable idempotency key is how the receiver deduplicates.
-- **Late writes cannot corrupt a job.** `attempt` fences every result write.
-- **Low priority does not starve.** About 10% of each claim batch comes from
-  the oldest-due lane, ignoring priority.
-- **Tenant fairness.** Each claim batch gives tenants an equal share first, then
-  fills unused slots.
-- **Secrets stay secret.** Headers/body are AES-GCM at rest, excluded from JSON,
-  logs, and history.
-- **History is safe.** It is written before the hot row is deleted.
-
-### Deliberate limits
-
-- History is a MySQL table, not Cassandra. This keeps the course demo to one
-  database; `HistoryStore` is the seam if that changes.
-- SSRF is checked immediately before the request. Java's built-in
-  `HttpClient` has no dialer hook, so a DNS-rebinding gap remains and is
+- **Accepted tasks are durable.** The API responds after the database commit.
+- **At-least-once delivery.** A timeout may still have reached the endpoint; the
+  stable `Idempotency-Key` lets the receiver deduplicate.
+- **Late writes cannot corrupt a job.** Every result write is guarded by
+  `id + status = 'running' + worker_id + attempt`.
+- **No silent drops.** Failures end in `pending` or `dead`.
+- **Low priority does not starve.** Claim batches include an oldest-due lane.
+- **Secrets stay secret.** Headers/body are excluded from JSON, logs, and
+  history.
+- **SSL/SSRF caveat.** Java's built-in HTTP client has no dialer hook; the SSRF
+  check runs immediately before the request and the DNS-rebinding limitation is
   documented in `impl.md`.
-- The executor opens one JDBC connection per operation. Add HikariCP if a
-  deployment needs a pool.
-- One MySQL primary is a course-scale limit; the queue can be sharded later.
-- The JWT is kept in `localStorage` for this local console. A production
-  deployment should use a hardened session strategy.
+- **After-task is linear.** A full workflow DAG is the next evolution.
+- **SQL/shell are gated.** Enable only for trusted tenants.
 
 ## Stop or reset
 
@@ -490,5 +401,9 @@ docker compose down -v    # stop and wipe local data
 
 ## Documentation
 
-- `impl.md` — detailed design, data model, API, security, and test plan
-- `AGENTS.md` — repository rules and conventions
+- [`impl.md`](impl.md) — detailed design, data model, API, security, decisions
+- [`AGENTS.md`](AGENTS.md) — repository conventions and rules
+
+<p align="center">
+  <sub>Built with the JDK HttpServer, MySQL, React, and Java Swing.</sub>
+</p>
